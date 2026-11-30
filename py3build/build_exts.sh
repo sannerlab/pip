@@ -7,7 +7,8 @@
 # it is built and parity-checked on 3.11 only, and its manylinux question is open).
 # ENV_DIR is a conda env (conda-forge) with python=3.X, "numpy>=2", swig, gxx_linux-64=12,
 # gcc_linux-64=12, sysroot_linux-64=2.17, libgl-devel, libglu, nlopt, patchelf, python-build
-# (+ pip auditwheel).
+# (+ pip auditwheel), and a separate GCC 10 toolchain env for ADFRcc alone:
+#   micromamba create -p env-gcc10 -c conda-forge gxx_linux-64=10 gcc_linux-64=10 sysroot_linux-64=2.17
 set -euo pipefail
 E=$(cd "$1" && pwd)
 H=$(cd "${PY3BUILD_ROOT:-$PWD}" && pwd)
@@ -37,10 +38,17 @@ echo "== $TAG: mslib";    stage mslibDIST mslib
 # because the statically linked libstdc++'s locale facets are not the ones the process is
 # using. Everything that scores crashes; everything that only reads arrays passes, which is
 # why it looks like a working build until you score something.
+# ...and with GCC 10, not the GCC 12 the others use. GCC 11+ emits a call to
+# std::__throw_bad_array_new_length() as the overflow check for `new T[n]`; that one symbol is
+# versioned GLIBCXX_3.4.29 and drags the whole wheel up to manylinux_2_34 (Rocky 9, Ubuntu
+# 22.04+). GCC 10 does not emit it, and the ceiling falls to GLIBCXX_3.4.21 -- the C++11 string
+# ABI, which is not removable -- making the wheel manylinux_2_24. The scores are identical
+# between the two compilers and to the 3.7 build: adfrcc_parity.py, 105 keys, 0 differ.
+ADFRCC_CXX=${ADFRCC_CXX:-$H/env-gcc10/bin/x86_64-conda-linux-gnu-g++}
 echo "== $TAG: ADFRcc";   stage ADFRcc-py3 adfrcc
-(cd "$W/adfrcc" && CC=$CXX_ CXX=$CXX_ LDSHARED="$CXX_ -shared" LDCXXSHARED="$CXX_ -shared" \
-    CONDA_PREFIX=$E python setup.py build_ext --inplace > build.log 2>&1) \
-    || { tail -20 "$W/adfrcc/build.log"; exit 1; }
+(cd "$W/adfrcc" && CC=$ADFRCC_CXX CXX=$ADFRCC_CXX LDSHARED="$ADFRCC_CXX -shared" \
+    LDCXXSHARED="$ADFRCC_CXX -shared" CONDA_PREFIX=$E python setup.py build_ext --inplace \
+    > build.log 2>&1) || { tail -20 "$W/adfrcc/build.log"; exit 1; }
 
 echo "== $TAG: UTpackages"; stage UTpackagesDIST ut
 for s in UTblur UTisocontour UTmesh UTsdf UTmolderivatives UTvolrend; do cxxbuild "$W/ut/${s}DIST"; done
