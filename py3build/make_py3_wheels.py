@@ -52,6 +52,12 @@ PACKAGES = {
     # Open Babel 3 is not a dependency: pip users install openbabel-wheel, conda users openbabel.
     # The `openbabel` extra that makes the pip path one command is declared in the repository's
     # own pyproject.toml, which this script does not rewrite.
+    # ADFRcc ships its force field (Data/AD42PARAM.DAT, 16 kB) but NOT Tests/, which is 28 MB
+    # of docking fixtures -- 13x the extension itself. The parity harness reads them from a
+    # checkout through ADFRCC_TEST_DATA instead. Built with GCC 10, so manylinux_2_24; see
+    # PLAT below and the repository's packaging/BUILD.md.
+    'adfrcc': ('ADFRcc-py3', 'ADFRcc', 'adfrcc/ADFRcc', '0.0.2', [NUMPY],
+               ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.7',
                 [NUMPY, 'biopython', 'mmtf-python',
                  'sanlab_prody==0.0.5', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
@@ -63,18 +69,31 @@ SKIP_FILES = ['*.c', '*.cpp', '*.cxx', '*.h', '*.hpp', '*.i', '*.i.*', '*.swg', 
               '*.pyc', '*.bak', '*.orig', '*.rej', '*~', '.gitignore', '.gitattributes', 'build.log',
               'setup.py', 'setup.cfg', 'version.py', 'MANIFEST', 'MANIFEST.in', 'Makefile*',
               '*.cpython-3[0-9]m-*.so']               # a py37 extension must never ride along
-COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages'}
+COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
+# The manylinux tag each compiled package is repaired to. ADFRcc needs a newer one than the
+# rest, in two steps. Its own code stops at GLIBCXX_3.4.21 -- the C++11 string ABI, above
+# manylinux2014's 3.4.19 ceiling -- which would make it manylinux_2_24. But auditwheel vendors
+# libnlopt.so.1 into the wheel and judges the result as a whole, and conda-forge's nlopt is
+# built with a current GCC, so it carries GLIBCXX_3.4.29 and drags the tag to manylinux_2_34.
+# Every machine this lab runs on clears that (garibaldi is Rocky 9.6 / glibc 2.34, the
+# workstations are Ubuntu 22.04 / 2.35), but it rules out RHEL 8. Reaching 2_24 needs either
+# an nlopt built with the same GCC 10, or no nlopt at all -- it is linked for GradientMinimizer
+# alone, which no other translation unit references and which SWIG wraps into nothing.
+PLAT = {'adfrcc': 'manylinux_2_34_x86_64'}
+DEFAULT_PLAT = 'manylinux2014_x86_64'
+# Directories left out of one package's tree, beyond SKIP_DIRS.
+SKIP_PER_PACKAGE = {'adfrcc': {'Tests'}}
 STRIP = shutil.which('x86_64-conda-linux-gnu-strip') or 'strip'
 
 
-def run(cmd, cwd=None):
+def run(cmd, cwd=None, env=None):
     print('+', ' '.join(cmd))
-    subprocess.run(cmd, cwd=cwd, check=True)
+    subprocess.run(cmd, cwd=cwd, check=True, env=env)
 
 
-def copy_tree(src, dst):
+def copy_tree(src, dst, skip=()):
     for d, dirs, files in os.walk(src, followlinks=True):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x not in skip]
         rel = os.path.relpath(d, src)
         for f in files:
             if any(fnmatch.fnmatch(f, p) for p in SKIP_FILES):
@@ -110,7 +129,8 @@ def build(name, out):
     shutil.copytree(os.path.join(repo, 'packaging'), B)
     os.remove(os.path.join(B, 'BUILD.md'))
     dst = os.path.join(B, 'src', pkg)
-    copy_tree(os.path.join(W, tree) if name in COMPILED else os.path.join(HERE, tree), dst)
+    copy_tree(os.path.join(W, tree) if name in COMPILED else os.path.join(HERE, tree), dst,
+              SKIP_PER_PACKAGE.get(name, ()))
     for f in lic:
         shutil.copy2(os.path.join(repo, f), os.path.join(dst, f))
     if name in COMPILED and not glob.glob(os.path.join(dst, '**', '*' + SOABI), recursive=True):
@@ -130,8 +150,15 @@ def build(name, out):
         run([sys.executable, '-m', 'wheel', 'tags', '--remove', '--python-tag', PYTAG, '--abi-tag', PYTAG,
              '--platform-tag', 'linux_x86_64', whl[0]])
         whl = glob.glob(os.path.join(dist, '*-linux_x86_64.whl'))
-        run([sys.executable, '-m', 'auditwheel', 'repair', '--only-plat', '--plat', 'manylinux2014_x86_64',
-             '-w', out, whl[0]])
+        # auditwheel vendors the non-whitelisted shared libraries into the wheel, and it can
+        # only vendor what the loader can find. ADFRcc links libnlopt.so.1 from the build env,
+        # which is on no default search path, so without this the repair fails with
+        # "required library libnlopt.so.1 could not be located".
+        env = dict(os.environ)
+        env['LD_LIBRARY_PATH'] = os.pathsep.join(
+            [os.path.join(sys.prefix, 'lib')] + ([env['LD_LIBRARY_PATH']] if env.get('LD_LIBRARY_PATH') else []))
+        run([sys.executable, '-m', 'auditwheel', 'repair', '--only-plat',
+             '--plat', PLAT.get(name, DEFAULT_PLAT), '-w', out, whl[0]], env=env)
     else:
         shutil.copy2(whl[0], out)
 
@@ -141,3 +168,10 @@ if __name__ == '__main__':
     os.makedirs(out, exist_ok=True)
     for n in sys.argv[2:] or list(PACKAGES):
         build(n, out)
+    # A wheel still tagged plain linux_x86_64 is one auditwheel did not repair. pip on most
+    # hosts ignores that tag, so it would sit in the release folder looking like a build and
+    # install nowhere -- and a folder uploaded wholesale would carry it to the index. One
+    # appeared here after a failed repair, so the check is cheap insurance, not theory.
+    stray = sorted(os.path.basename(w) for w in glob.glob(os.path.join(out, '*-linux_x86_64.whl')))
+    if stray:
+        raise SystemExit('unrepaired wheels left in %s: %s' % (out, ', '.join(stray)))
