@@ -1,10 +1,13 @@
 #!/bin/bash
 # Build the compiled extensions of bhtree, prody (fork), mslib (on MSMS 1.4.5) and UTpackages for one
 # Python, into a clean tree per interpreter:   build_exts.sh ENV_DIR   ->  work/cpXY/...
-# Run it in a folder holding clones of bhtreeDIST, prodyDIST, mslib (the MSMS library), mslibDIST and
-# UTpackagesDIST (branch py3; mslib: master), or set PY3BUILD_ROOT to that folder.
+# Run it in a folder holding clones of bhtreeDIST, prodyDIST, mslib (the MSMS library), mslibDIST,
+# UTpackagesDIST and ADFRcc-py3, or set PY3BUILD_ROOT to that folder. All on `main`, which IS
+# the Python 3.10+ line, except mslib (master) and ADFRcc-py3 (branch py3, not yet merged:
+# it is built and parity-checked on 3.11 only, and its manylinux question is open).
 # ENV_DIR is a conda env (conda-forge) with python=3.X, "numpy>=2", swig, gxx_linux-64=12,
-# gcc_linux-64=12, sysroot_linux-64=2.17, libgl-devel, libglu, patchelf, python-build (+ pip auditwheel).
+# gcc_linux-64=12, sysroot_linux-64=2.17, libgl-devel, libglu, nlopt, patchelf, python-build
+# (+ pip auditwheel).
 set -euo pipefail
 E=$(cd "$1" && pwd)
 H=$(cd "${PY3BUILD_ROOT:-$PWD}" && pwd)
@@ -28,6 +31,17 @@ fi
 echo "== $TAG: mslib";    stage mslibDIST mslib
 (cd "$W/mslib" && MSMS_SRC=$H/work/msmslib/src/lib MSMS_LIBDIR=$H/work/msmslib/x86_64Linux2 \
     CC=$CC_ LDSHARED="$CC_ -shared" python setup.py build_ext --inplace > build.log 2>&1) || { tail -20 "$W/mslib/build.log"; exit 1; }
+# ADFRcc links nlopt (conda-forge `nlopt` in the build env) and uses iostreams, so it is
+# built WITHOUT -static-libstdc++: with it, the extension segfaults inside
+# std::ostream::_M_insert<long> the first time ADFR::stringKey() formats a math-table key,
+# because the statically linked libstdc++'s locale facets are not the ones the process is
+# using. Everything that scores crashes; everything that only reads arrays passes, which is
+# why it looks like a working build until you score something.
+echo "== $TAG: ADFRcc";   stage ADFRcc-py3 adfrcc
+(cd "$W/adfrcc" && CC=$CXX_ CXX=$CXX_ LDSHARED="$CXX_ -shared" LDCXXSHARED="$CXX_ -shared" \
+    CONDA_PREFIX=$E python setup.py build_ext --inplace > build.log 2>&1) \
+    || { tail -20 "$W/adfrcc/build.log"; exit 1; }
+
 echo "== $TAG: UTpackages"; stage UTpackagesDIST ut
 for s in UTblur UTisocontour UTmesh UTsdf UTmolderivatives UTvolrend; do cxxbuild "$W/ut/${s}DIST"; done
 rm -rf "$W/utpkg" && mkdir -p "$W/utpkg" && cp -r "$W/ut/UTpackages" "$W/utpkg/"

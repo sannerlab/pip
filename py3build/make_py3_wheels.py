@@ -9,7 +9,7 @@ which is retagged for this interpreter (cpXY-cpXY-linux_x86_64) and given its ma
 auditwheel. The py37 wheels (py3-none-any, holding cpython-37m extensions) are never touched.
 
 Run it, with the interpreter of the build env (its bin/ on PATH, for patchelf and strip), in the
-folder where build_exts.sh ran, which also holds clones of MolKit2 and mglutil (branch py3), or set
+folder where build_exts.sh ran, which also holds clones of MolKit2 and mglutil (branch main), or set
 PY3BUILD_ROOT to that folder.
 """
 import fnmatch

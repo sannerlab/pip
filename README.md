@@ -74,6 +74,14 @@ For the `py3` index: the release is `adcp-pip-py3`, and `python3 make_index.py f
 
 `py3build/build_exts.sh` builds the compiled extensions for one Python (one conda-forge env per
 Python, with GCC 12 and the glibc 2.17 sysroot), and `py3build/make_py3_wheels.py` makes the wheels
-(manylinux2014 tags from auditwheel). They run in a folder holding the `py3` branches of
-bhtreeDIST, prodyDIST, mslibDIST, UTpackagesDIST, MolKit2 and mglutil, and the MSMS library
-(sannerlab/mslib). Each repository's `packaging/BUILD.md` lists what changed for Python 3.10+.
+(manylinux2014 tags from auditwheel). They run in a folder holding clones of bhtreeDIST,
+prodyDIST, mslibDIST, UTpackagesDIST, MolKit2 and mglutil, and the MSMS library
+(sannerlab/mslib). In each of those six, **`main` is the Python 3.10+ line**: the `py3` branch
+was fast-forwarded into it on 2026-11-30 and deleted, because a branch that is not the default
+is the one that goes stale unnoticed. The Python 2 and 3.7 history stays on `master`, `dev`,
+`2to3` and `release-1.0`. Each repository's `packaging/BUILD.md` lists what changed for
+Python 3.10+.
+
+Tags, not branches, identify a release: `v<version>` is the commit the old unprefixed wheels
+were built from, and `sanlab-v<version>` the commit the `sanlab_` wheels were built from --
+byte-identical payloads, different distribution metadata.
