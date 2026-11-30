@@ -77,8 +77,8 @@ COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
 # built with a current GCC, so it carries GLIBCXX_3.4.29 and drags the tag to manylinux_2_34.
 # Every machine this lab runs on clears that (garibaldi is Rocky 9.6 / glibc 2.34, the
 # workstations are Ubuntu 22.04 / 2.35), but it rules out RHEL 8. Reaching 2_24 needs either
-# an nlopt built with the same GCC 10, or no nlopt at all -- it is linked for GradientMinimizer
-# alone, which no other translation unit references and which SWIG wraps into nothing.
+# an nlopt built with the same GCC 10. Dropping nlopt is NOT an option: it is linked for
+# GradientMinimizer.cpp, whose class BFGSQuat is ADFR's default local search (GA.py:493).
 PLAT = {'adfrcc': 'manylinux_2_34_x86_64'}
 DEFAULT_PLAT = 'manylinux2014_x86_64'
 # Directories left out of one package's tree, beyond SKIP_DIRS.
