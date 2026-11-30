@@ -14,7 +14,10 @@ their download URLs in the releases of
 
 - **`py3/`** (release `adcp-pip-py3`): bhtree, prody (the lab's fork of ProDy 1.5.1), mslib (MSMS),
   utpackages, mglutil and molkit2 for CPython 3.10 to 3.13 on Linux x86_64 (manylinux2014). They are
-  what WEWoS's Molecules library and isocontouring need on current Python.
+  what WEWoS's Molecules library and isocontouring need on current Python. **`sanlab_adfrcc`**, the
+  C++ scoring and grid engine of ADFR, is there too, tagged `manylinux_2_34` rather than
+  manylinux2014: it carries nlopt, and `auditwheel` judges the vendored copy along with the
+  extension. glibc 2.34 means Rocky/RHEL 9, Debian 12 or Ubuntu 22.04 upward.
 
   Since November 29, 2026 they are published as **`sanlab_*`**. The import names are unchanged --
   `sanlab_molkit2` still imports `MolKit2` -- but the distribution names no longer collide with
