@@ -14,8 +14,25 @@ their download URLs in the releases of
 
 - **`py3/`** (release `adcp-pip-py3`): bhtree, prody (the lab's fork of ProDy 1.5.1), mslib (MSMS),
   utpackages, mglutil and molkit2 for CPython 3.10 to 3.13 on Linux x86_64 (manylinux2014). They are
-  what WEWoS's Molecules library and isocontouring need on current Python. Their dependencies from
-  PyPI are installed first (Open Babel as `openbabel-wheel`), then the packages themselves:
+  what WEWoS's Molecules library and isocontouring need on current Python.
+
+  Since November 29, 2026 they are published as **`sanlab_*`**. The import names are unchanged --
+  `sanlab_molkit2` still imports `MolKit2` -- but the distribution names no longer collide with
+  unrelated projects on PyPI, so this index can be an **`--extra-index-url`** and pip resolves the
+  dependencies itself:
+
+  ```
+  python -m pip install --extra-index-url https://sannerlab.github.io/pip/py3/ \
+      "sanlab_molkit2[openbabel]" sanlab_mslib sanlab_utpackages
+  ```
+
+  `--index-url` would *replace* PyPI, and this index holds the lab's packages and nothing else, so
+  numpy and biopython could not be found through it. Open Babel is an extra rather than a
+  dependency because it is `openbabel` on conda-forge and `openbabel-wheel` on PyPI, and declaring
+  either would break the other audience; conda users install plain `sanlab_molkit2`.
+
+  The old unprefixed names are still listed, at the same versions and the same files, so existing
+  instructions keep working. They receive no further updates:
 
   ```
   python -m pip install numpy biopython scipy mmtf-python openbabel-wheel
@@ -26,8 +43,10 @@ their download URLs in the releases of
 The two indexes never share a file: the versions on `py3/` are newer than those on `py37/` (molkit2
 0.0.7 and 0.0.6, for example), and the `py37/` files stay as they are.
 
-Always use `--index-url` (not `--extra-index-url`), with exact versions: some names, such as `prody` and `mslib`, belong to
-unrelated projects on PyPI.
+On **`py37/`**, and for the old unprefixed names on `py3/`, always use `--index-url` (not
+`--extra-index-url`) with exact versions: names such as `prody` and `mslib` belong to unrelated
+projects on PyPI, so adding this index alongside PyPI would let pip pick either one. The `sanlab_*`
+names have no such twin, which is exactly what makes `--extra-index-url` safe for them.
 
 ## Licenses
 

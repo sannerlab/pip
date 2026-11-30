@@ -27,8 +27,18 @@ PYTAG = 'cp%d%d' % sys.version_info[:2]
 SOABI = sysconfig.get_config_var('EXT_SUFFIX')          # .cpython-312-x86_64-linux-gnu.so
 
 NUMPY = 'numpy>=1.19'
+
+# Every lab distribution is named `sanlab_<name>` on the index; the import name is unchanged, so
+# sanlab_molkit2 still imports MolKit2. The prefix exists because `prody`, `mslib`, `support`,
+# `volume` and `gle` are also unrelated projects on PyPI: that collision is why every documented
+# install had to pass --index-url (which *replaces* PyPI) together with --no-deps, and --no-deps
+# is why these wheels' dependencies have never been resolvable. Distinct names let the lab index
+# be an --extra-index-url and let pip resolve the graph.
+PREFIX = 'sanlab_'
+
 PACKAGES = {
     # name: (repo, package dir name, built tree, version, dependencies, licence files at the repo root)
+    # `name` is the key used here and in work/; the distribution is PREFIX + name.
     'bhtree': ('bhtreeDIST', 'bhtree', 'bhtree/bhtree', '0.0.2', [NUMPY],
                ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     'prody': ('prodyDIST', 'prody', 'prody/prody', '0.0.5', [NUMPY, 'biopython', 'scipy'],
@@ -39,9 +49,12 @@ PACKAGES = {
                    ['GPL-2.0.txt', 'LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'UTpackages_license.txt']),
     'mglutil': ('mglutil', 'mglutil', 'mglutil', '0.0.5', [NUMPY],
                 ['LGPL-2.1.txt', 'LICENSE.md', 'MPL-1.1.txt', 'Python-License.txt', 'THIRD_PARTY_NOTICES.md']),
-    # Open Babel 3 is not a dependency: pip users install openbabel-wheel, conda users openbabel
+    # Open Babel 3 is not a dependency: pip users install openbabel-wheel, conda users openbabel.
+    # The `openbabel` extra that makes the pip path one command is declared in the repository's
+    # own pyproject.toml, which this script does not rewrite.
     'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.7',
-                [NUMPY, 'biopython', 'mmtf-python', 'prody==0.0.5', 'bhtree>=0.0.2', 'mglutil>=0.0.5'],
+                [NUMPY, 'biopython', 'mmtf-python',
+                 'sanlab_prody==0.0.5', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
 }
 # left out of the package trees: sources, build products, VCS and editor files, packaging
@@ -74,8 +87,23 @@ def copy_tree(src, dst):
                 run([STRIP, '--strip-debug', os.path.join(dst, rel, f)])
 
 
+def check_deps(name, deps):
+    """A dependency on a lab package must name the distribution, not the import.
+
+    `prody==0.0.5` resolves to the unrelated PyPI project called prody, which is the exact
+    collision the prefix exists to end -- reappearing silently inside a wheel's metadata, where
+    nothing would catch it until someone installed without --no-deps. Fail the build instead.
+    """
+    for d in deps:
+        bare = re.split(r'[<>=!~\[; ]', d, 1)[0].strip()
+        if bare in PACKAGES:
+            raise SystemExit('%s: dependency %r names the import, not the distribution; '
+                             'write "%s%s"' % (name, d, PREFIX, d))
+
+
 def build(name, out):
     repo, pkg, tree, version, deps, lic = PACKAGES[name]
+    check_deps(name, deps)
     repo = os.path.join(HERE, repo)
     B = os.path.join(W, 'wheelbuild', name)
     shutil.rmtree(B, ignore_errors=True)
@@ -89,6 +117,7 @@ def build(name, out):
         raise SystemExit('%s: no %s extension in %s' % (name, SOABI, tree))
     p = os.path.join(B, 'pyproject.toml')
     s = open(p).read()
+    s = re.sub(r'(?m)^name = ".*"$', 'name = "%s"' % (PREFIX + name), s, count=1)
     s = re.sub(r'(?m)^version = ".*"$', 'version = "%s"' % version, s, count=1)
     s = re.sub(r'(?ms)^dependencies = \[.*?\n\]', 'dependencies = [\n%s\n]' % ',\n'.join('"%s"' % d for d in deps), s, count=1)
     s = re.sub(r'(?m)^requires-python = ".*"$', 'requires-python = ">=3.10"', s, count=1)
