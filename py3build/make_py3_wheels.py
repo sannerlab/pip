@@ -98,7 +98,9 @@ PACKAGES = {
     'support': ('Support', 'Support', 'Support', '0.0.4', [],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     # New. Replaces Volume, which is retired; see volcore/packaging/BUILD.md.
-    'volcore': ('volcore', 'volcore', 'volcore', '0.0.1', [NUMPY], ['LICENSE.md']),
+    # 0.0.2: requires-python lowered to >=3.7 so the 3.7 suite can use it too; 0.0.1
+    # said >=3.10, which was the template's floor rather than the package's.
+    'volcore': ('volcore', 'volcore', 'volcore', '0.0.2', [NUMPY], ['LICENSE.md']),
     # NOT PUBLISHED -- held by HOLD below, and the reason is a decision, not a bug.
     #
     # The distribution plan says to ship the released engine CrankiteAD_Linux-x86_64_1.1.
@@ -205,6 +207,13 @@ BINDIR = os.path.join(HERE, 'binaries')
 #: Engine wheels install into the 3.7 suite as well as the 3.11 line, so they do not take the
 #: >=3.10 floor the source packages do. They carry no Python, so there is nothing to floor.
 BIN_REQUIRES_PYTHON = '>=3.7'
+#: Source packages take a >=3.10 floor, because that is the line this index serves and
+#: the ported code assumes NumPy 2. volcore does not: it is pure Python on numpy, every
+#: one of its 19 modules imports under the 3.7 suite, and WEWoS runs there. One package
+#: serving both lines is the whole point of extracting it -- a second copy for 3.7 would
+#: be the duplication this was meant to end. Verified, not assumed, before lowering it.
+REQUIRES_PYTHON = {'volcore': '>=3.7'}
+DEFAULT_REQUIRES_PYTHON = '>=3.10'
 #: One platform tag, no ABI tag. manylinux_2_17 is the oldest glibc these were built for
 #: (autogrid4 says "for GNU/Linux 2.6.18"); every machine the lab runs on clears it.
 BIN_PLAT = 'manylinux_2_17_x86_64'
@@ -309,7 +318,9 @@ def build(name, out):
     s = re.sub(r'(?m)^name = ".*"$', 'name = "%s"' % (PREFIX + name), s, count=1)
     s = re.sub(r'(?m)^version = ".*"$', 'version = "%s"' % version, s, count=1)
     s = re.sub(r'(?ms)^dependencies = \[.*?\n\]', 'dependencies = [\n%s\n]' % ',\n'.join('"%s"' % d for d in deps), s, count=1)
-    s = re.sub(r'(?m)^requires-python = ".*"$', 'requires-python = ">=3.10"', s, count=1)
+    s = re.sub(r'(?m)^requires-python = ".*"$',
+               'requires-python = "%s"' % REQUIRES_PYTHON.get(name, DEFAULT_REQUIRES_PYTHON),
+               s, count=1)
     open(p, 'w').write(s)
     dist = os.path.join(B, 'dist')
     run([sys.executable, '-m', 'build', '--wheel', '--no-isolation', '--outdir', dist, B])
