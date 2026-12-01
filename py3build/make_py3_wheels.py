@@ -144,6 +144,15 @@ BINARIES = {
     # dictionary does not fail; it protonates hetero-groups worse. Silent degradation is the
     # failure mode this distribution keeps running into, and a dependency is how you say
     # "this is not optional" in packaging.
+    # Mirrored from the vendor byte for byte, and the digest is the same one ADMiral's
+    # catalog/manifests/vina.toml already pins, so the lab's copy and the vendor's download
+    # are interchangeable -- which is exactly what "vendor first, lab mirror second" needs.
+    'vina': ('1.2.5', 'vina', 'fa0126a28a9ea9162d1b161dfa92bc76e632416db28ca246278ea4b2dc6860cb',
+             'AutoDock Vina 1.2.5 -- the vendor build, mirrored',
+             'notices/vina.md', ['Apache-2.0.txt'], []),
+    'msms': ('2.6.1', 'msms', 'fbcc63e1882e53dc67888bf9a49d09dc393dac32c724e3cc34650891d0881d7c',
+             'MSMS 2.6.1 -- solvent-excluded molecular surfaces',
+             'notices/msms.md', ['MSMS-LICENSE.txt'], []),
     'reduce_data': ('3.23', 'reduce_wwPDB_het_dict.txt',
                     '7ca274154c09958ef1cfc8316b202a731bd01be775bc70d527e0249b8eb992d4',
                     "reduce's wwPDB hetero-group dictionary, as shipped with reduce 3.23",
@@ -281,6 +290,9 @@ def notice_section(title):
     copyright, the licence and the upstream source of these binaries, and a second copy
     written by hand is a second copy to get wrong.
     """
+    # A notice that is not in ADFR's file lives in notices/ as its own markdown.
+    if title.endswith('.md'):
+        return open(os.path.join(HERE, title)).read()
     src = os.path.join(HERE, 'ADFR', 'THIRD_PARTY_NOTICES.md')
     out, keep = [], False
     for line in open(src):
@@ -320,7 +332,10 @@ def build_binary(name, out):
     open(os.path.join(B, 'THIRD_PARTY_NOTICES.md'), 'w').write(notices)
     lic = ['THIRD_PARTY_NOTICES.md']
     for f in extra:
-        shutil.copy2(os.path.join(HERE, 'ADFR', f), B)
+        src_lic = os.path.join(HERE, 'notices', f)
+        if not os.path.isfile(src_lic):
+            src_lic = os.path.join(HERE, 'ADFR', f)
+        shutil.copy2(src_lic, B)
         lic.append(f)
     open(os.path.join(B, 'README.md'), 'w').write(
         '# %s%s\n\n%s\n\nsha256 `%s`\n\nRedistributed by the Sanner lab; see '
