@@ -101,30 +101,22 @@ PACKAGES = {
     # 0.0.2: requires-python lowered to >=3.7 so the 3.7 suite can use it too; 0.0.1
     # said >=3.10, which was the template's floor rather than the package's.
     'volcore': ('volcore', 'volcore', 'volcore', '0.0.2', [NUMPY], ['LICENSE.md']),
-    # NOT PUBLISHED -- held by HOLD below, and the reason is a decision, not a bug.
+    # Built from the RELEASED 1.1 sources in adcp11_released/, not from
+    # CrankiteAD_unified/pylayer/ -- see adcp11_released/README.md. The short version:
+    # pylayer/ is the 2026 research layer and the binary it carries under the canonical
+    # name CrankiteAD_Linux-x86_64_1.1 is NOT the released 1.1 engine (7cd2875c vs
+    # 1658b021). Pairing the 2026 layer with the released engine produces segfaults and a
+    # convincing false story about rotamer libraries.
     #
-    # The distribution plan says to ship the released engine CrankiteAD_Linux-x86_64_1.1.
-    # That is no longer possible as a pair with this Python layer, and an end-to-end run
-    # is what showed it. The 2026 layer requires rotamer libraries with SCBONDS sections
-    # (each residue template declaring its covalent connectivity) and REFUSES one without
-    # them: "This engine needs each residue template to declare its bonds". The 1.1
-    # engine predates SCBONDS and cannot read a library that has them: it dies in its own
-    # startup self-test with "Could not find SideChainTemplateIndex for amino acid B".
-    # upgrade_lib.py remaps the name 'stdaa' to 'stdaa_20260812' precisely so that newer
-    # engines get the newer library, so the two halves disagree by design.
+    # It carries its own data, so it does NOT depend on sanlab_adcp_data: the released
+    # wheel's data/ is matched to this engine, and the dated 2026 rotamer libraries are
+    # not. sanlab_adcp_data stays on the index for the 2026 line.
     #
-    # So "ADCP 1.1" is not a thing that can be assembled from today's parts, and which
-    # pairing becomes the distributable ADCP is a decision about the science line, not
-    # about packaging. Everything else is ready: the wheel builds, installs, finds its
-    # rotamers and its force fields, and the engine binary resolves its own data folder.
-    #
-    # The source is CrankiteAD_unified/pylayer, the authoritative repository since
-    # 2026-11-06 -- NOT sannerlab/ADCP, which is the older published package and whose
-    # runADCP.py is still Python 2 and does not parse.
-    'adcp': ('CrankiteAD_unified', 'ADCP', 'CrankiteAD_unified/pylayer', '1.1',
-             [NUMPY, 'sanlab_adfr>=0.0.25', 'sanlab_adcp_data>=1.1',
-              'openmm>=7.6', 'parmed', 'pdbfixer'],
-             ['LICENSE']),
+    # A bridge until ADCP 2.0, which supersedes it.
+    'adcp': ('adcp11_released', 'ADCP', 'adcp11_released/ADCP', '1.1',
+             [NUMPY, 'sanlab_adfr>=0.0.25', 'openmm>=7.6', 'parmed', 'pdbfixer',
+              'biopython'],
+             ['LICENSE.md'])
 }
 #: Engine binaries. These packages carry no source of their own, so they have no repository:
 #: the provenance IS the metadata, and it lives here.
@@ -237,7 +229,7 @@ SKIP_FILES = ['*.c', '*.cpp', '*.cxx', '*.h', '*.hpp', '*.i', '*.i.*', '*.swg', 
 COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
 #: Declared in PACKAGES but not built by a bare run: a package whose entry is written and
 #: whose prerequisites are not met. Build it by naming it on the command line.
-HOLD = {'adcp'}
+HOLD = set()
 # The manylinux tag each compiled package is repaired to. ADFRcc needs a newer one than the
 # rest, in two steps. Its own code stops at GLIBCXX_3.4.21 -- the C++11 string ABI, above
 # manylinux2014's 3.4.19 ceiling -- which would make it manylinux_2_24. But auditwheel vendors
