@@ -99,6 +99,30 @@ PACKAGES = {
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     # New. Replaces Volume, which is retired; see volcore/packaging/BUILD.md.
     'volcore': ('volcore', 'volcore', 'volcore', '0.0.1', [NUMPY], ['LICENSE.md']),
+    # NOT PUBLISHED -- held by HOLD below, and the reason is a decision, not a bug.
+    #
+    # The distribution plan says to ship the released engine CrankiteAD_Linux-x86_64_1.1.
+    # That is no longer possible as a pair with this Python layer, and an end-to-end run
+    # is what showed it. The 2026 layer requires rotamer libraries with SCBONDS sections
+    # (each residue template declaring its covalent connectivity) and REFUSES one without
+    # them: "This engine needs each residue template to declare its bonds". The 1.1
+    # engine predates SCBONDS and cannot read a library that has them: it dies in its own
+    # startup self-test with "Could not find SideChainTemplateIndex for amino acid B".
+    # upgrade_lib.py remaps the name 'stdaa' to 'stdaa_20260812' precisely so that newer
+    # engines get the newer library, so the two halves disagree by design.
+    #
+    # So "ADCP 1.1" is not a thing that can be assembled from today's parts, and which
+    # pairing becomes the distributable ADCP is a decision about the science line, not
+    # about packaging. Everything else is ready: the wheel builds, installs, finds its
+    # rotamers and its force fields, and the engine binary resolves its own data folder.
+    #
+    # The source is CrankiteAD_unified/pylayer, the authoritative repository since
+    # 2026-11-06 -- NOT sannerlab/ADCP, which is the older published package and whose
+    # runADCP.py is still Python 2 and does not parse.
+    'adcp': ('CrankiteAD_unified', 'ADCP', 'CrankiteAD_unified/pylayer', '1.1',
+             [NUMPY, 'sanlab_adfr>=0.0.25', 'sanlab_adcp_data>=1.1',
+              'openmm>=7.6', 'parmed', 'pdbfixer'],
+             ['LICENSE']),
 }
 #: Engine binaries. These packages carry no source of their own, so they have no repository:
 #: the provenance IS the metadata, and it lives here.
@@ -158,6 +182,24 @@ BINARIES = {
                     "reduce's wwPDB hetero-group dictionary, as shipped with reduce 3.23",
                     'reduce 3.23 and its hetero-group dictionary', [], []),
 }
+#: Data trees that ship as their own distribution, installed INTO another package's
+#: directory. The distribution plan asks for these to be versioned apart from the code
+#: they serve, because they are maintained on their own schedule -- and they still have to
+#: land where the code looks for them, which is not negotiable.
+#:
+#:   name -> (version, source directory under datasets/, where it installs, summary)
+#:
+#: ADCP finds its rotamer libraries relative to the ENGINE BINARY
+#: (runADCP.py:270, `os.path.join(os.path.dirname(binary), 'data', 'rotamers')`) and its
+#: force fields relative to the MODULE (openMMmethods.py:26). Both resolve to ADCP/data/,
+#: so that is where this installs -- beside sanlab_adcp's files, not instead of them.
+DATASETS = {
+    'adcp_data': ('1.1', 'adcp_data', 'ADCP/data',
+                  "ADCP's rotamer libraries and force fields, versioned apart from the code"),
+}
+#: Where build_dataset() looks for the trees named in DATASETS.
+DATADIR = os.path.join(HERE, 'datasets')
+
 #: Where build_binary() looks for the files named in BINARIES.
 BINDIR = os.path.join(HERE, 'binaries')
 #: Engine wheels install into the 3.7 suite as well as the 3.11 line, so they do not take the
@@ -181,11 +223,12 @@ SKIP_DIRS = {'.git', 'build', '__pycache__', 'packaging', 'dist', '_out'}
 SKIP_FILES = ['*.c', '*.cpp', '*.cxx', '*.h', '*.hpp', '*.i', '*.i.*', '*.swg', '*.o', '*.a', '*_wrap.*',
               '*.pyc', '*.bak', '*.orig', '*.rej', '*~', '.gitignore', '.gitattributes', 'build.log',
               'setup.py', 'setup.cfg', 'MANIFEST', 'MANIFEST.in', 'Makefile*',
+              '*.docx', '*.doc', '*.odt',            # notes-to-self, not distribution
               '*.cpython-3[0-9]m-*.so']               # a py37 extension must never ride along
 COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
 #: Declared in PACKAGES but not built by a bare run: a package whose entry is written and
 #: whose prerequisites are not met. Build it by naming it on the command line.
-HOLD = set()
+HOLD = {'adcp'}
 # The manylinux tag each compiled package is repaired to. ADFRcc needs a newer one than the
 # rest, in two steps. Its own code stops at GLIBCXX_3.4.21 -- the C++11 string ABI, above
 # manylinux2014's 3.4.19 ceiling -- which would make it manylinux_2_24. But auditwheel vendors
@@ -252,7 +295,13 @@ def build(name, out):
     copy_tree(os.path.join(W, tree) if name in COMPILED else os.path.join(HERE, tree), dst,
               SKIP_PER_PACKAGE.get(name, ()))
     for f in lic:
-        shutil.copy2(os.path.join(repo, f), os.path.join(dst, f))
+        src_lic = os.path.join(repo, f)
+        if not os.path.isfile(src_lic):
+            # Some repositories keep the licence beside the package rather than at
+            # their root (CrankiteAD_unified holds the whole engine too, so its root
+            # licence is not the package's).
+            src_lic = os.path.join(HERE, tree, f)
+        shutil.copy2(src_lic, os.path.join(dst, f))
     if name in COMPILED and not glob.glob(os.path.join(dst, '**', '*' + SOABI), recursive=True):
         raise SystemExit('%s: no %s extension in %s' % (name, SOABI, tree))
     p = os.path.join(B, 'pyproject.toml')
@@ -303,6 +352,41 @@ def notice_section(title):
     if not out:
         raise SystemExit('no "## %s" section in %s' % (title, src))
     return ''.join(out)
+
+
+def build_dataset(name, out):
+    version, tree, dest, summary = DATASETS[name]
+    src = os.path.join(DATADIR, tree)
+    if not os.path.isdir(src):
+        raise SystemExit('%s: no %s in %s' % (name, tree, DATADIR))
+    B = os.path.join(W, 'wheelbuild', name)
+    shutil.rmtree(B, ignore_errors=True)
+    dst = os.path.join(B, 'src', *dest.split('/'))
+    copy_tree(src, dst)
+    open(os.path.join(B, 'README.md'), 'w').write(
+        '# %s%s\n\n%s\n\nInstalls into `%s`, which is where the code looks for it.\n'
+        % (PREFIX, name, summary, dest))
+    # No __init__.py anywhere: the owning package brings its own, and two distributions
+    # shipping the same __init__.py would be a file conflict rather than a layering.
+    # find_namespace_packages sees ADCP/data without one, which is exactly what is wanted.
+    open(os.path.join(B, 'pyproject.toml'), 'w').write(
+        '[build-system]\nrequires = ["setuptools>=59.8.0"]\n'
+        'build-backend = "setuptools.build_meta"\n\n'
+        '[project]\nname = "%s%s"\nversion = "%s"\n'
+        'description = "%s"\nreadme = "README.md"\nrequires-python = ">=3.10"\n'
+        % (PREFIX, name, version, summary))
+    open(os.path.join(B, 'setup.py'), 'w').write(
+        'from setuptools import setup, find_namespace_packages\n'
+        'setup(packages=find_namespace_packages(where="src"),\n'
+        '      package_dir={"": "src"},\n'
+        '      include_package_data=True,\n'
+        '      package_data={"": ["*"]})\n')
+    open(os.path.join(B, 'MANIFEST.in'), 'w').write('graft src\n')
+    dist = os.path.join(B, 'dist')
+    run([sys.executable, '-m', 'build', '--wheel', '--no-isolation', '--outdir', dist, B])
+    whl = glob.glob(os.path.join(dist, '*.whl'))
+    assert len(whl) == 1, whl
+    shutil.copy2(whl[0], out)
 
 
 def build_binary(name, out):
@@ -374,7 +458,9 @@ if __name__ == '__main__':
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
     for n in sys.argv[2:] or [k for k in PACKAGES if k not in HOLD]:
-        if n in BINARIES:
+        if n in DATASETS:
+            build_dataset(n, out)
+        elif n in BINARIES:
             build_binary(n, out)
         else:
             build(n, out)
