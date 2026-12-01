@@ -41,7 +41,10 @@ PACKAGES = {
     # `name` is the key used here and in work/; the distribution is PREFIX + name.
     'bhtree': ('bhtreeDIST', 'bhtree', 'bhtree/bhtree', '0.0.2', [NUMPY],
                ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
-    'prody': ('prodyDIST', 'prody', 'prody/prody', '0.0.5', [NUMPY, 'biopython', 'scipy'],
+    # 0.0.6: setBonds' bond order is defined now (kind='stable'). It CHANGES ANSWERS against
+    # 0.0.5 -- different torsion trees in ADFR -- which is why it is a version and not a
+    # rebuild. See the commit in prodyDIST and ADMiral's docs/distribution.md.
+    'prody': ('prodyDIST', 'prody', 'prody/prody', '0.0.6', [NUMPY, 'biopython', 'scipy'],
               ['LICENSE.md', 'ProDy-1.5.1-LICENSE.rst', 'Python-License.txt', 'THIRD_PARTY_NOTICES.md']),
     'mslib': ('mslibDIST', 'mslib', 'mslib/mslib', '0.0.2', [NUMPY],
               ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
@@ -58,10 +61,45 @@ PACKAGES = {
     # PLAT below and the repository's packaging/BUILD.md.
     'adfrcc': ('ADFRcc-py3', 'ADFRcc', 'adfrcc/ADFRcc', '0.0.2', [NUMPY],
                ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
-    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.7',
+    # 0.0.8 only moves the prody pin. prody 0.0.6 changes the stored bond order, which
+    # changes torsion trees downstream, so an exact pin left at 0.0.5 would quietly keep
+    # every molkit2 install on the version with the undefined order.
+    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.8',
                 [NUMPY, 'biopython', 'mmtf-python',
-                 'sanlab_prody==0.0.5', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
+                 'sanlab_prody==0.0.6', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
+    # NOT PUBLISHED YET -- held deliberately, and `HOLD` below stops a bare run shipping it.
+    #
+    # The blocker is the binaries, not their size. `agfr` finds autogrid4 through
+    # $ADS_ROOT/bin and `MolKit2.protonate` finds reduce the same way; when they are not
+    # there, runAGFR.py's `except Exception: print(e)` swallows a bare assert whose message
+    # is the empty string, so agfr exits 0 having written nothing. A wheel that installs and
+    # then silently does nothing is worse than no wheel. Publish adfr when sanlab_autogrid4
+    # and sanlab_reduce exist, and add them to the dependencies below.
+    #
+    # Two different things get confused here, so to be explicit: reduce's 39 MB
+    # reduce_wwPDB_het_dict.txt is DATA THE SOFTWARE USES and ships -- with sanlab_reduce,
+    # which is where it belongs, and refreshed from upstream. ADFR/tests/Data is TEST data
+    # and does not ship; see SKIP_PER_PACKAGE. The py37 adfr wheel carries both, which is
+    # why it is 63 MB, and only one of the two is worth dropping.
+    # The Python 3 line of ADFR lives on the repository's `py3` branch, NOT on main, and
+    # that is permanent rather than untidy: py3 reads and writes AutoGrid maps through
+    # volcore, which requires-python >=3.10 and so cannot be installed into the 3.7 suite.
+    # main stays the source of the py37 `adfr` wheels. Check out py3 before building.
+    'adfr': ('ADFR', 'ADFR', 'ADFR', '0.0.25',
+             [NUMPY, 'biopython', 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
+              'sanlab_autosite>=0.0.5', 'sanlab_volcore>=0.0.1', 'sanlab_support>=0.0.3',
+              'sanlab_mglutil>=0.0.5', 'sanlab_mslib>=0.0.2', 'sanlab_bhtree>=0.0.2'],
+             ['GPL-2.0.txt', 'LICENSE.md', 'NLopt-2.5.0-LICENSE.txt',
+              'THIRD_PARTY_NOTICES.md']),
+    'autosite': ('AutoSite', 'AutoSite', 'AutoSite', '0.0.5',
+                 [NUMPY, 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
+                  'sanlab_bhtree>=0.0.2', 'sanlab_prody>=0.0.6'],
+                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
+    'support': ('Support', 'Support', 'Support', '0.0.3', [],
+                ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
+    # New. Replaces Volume, which is retired; see volcore/packaging/BUILD.md.
+    'volcore': ('volcore', 'volcore', 'volcore', '0.0.1', [NUMPY], ['LICENSE.md']),
 }
 # left out of the package trees: sources, build products, VCS and editor files, packaging
 SKIP_DIRS = {'.git', 'build', '__pycache__', 'packaging', 'dist', '_out'}
@@ -70,6 +108,9 @@ SKIP_FILES = ['*.c', '*.cpp', '*.cxx', '*.h', '*.hpp', '*.i', '*.i.*', '*.swg', 
               'setup.py', 'setup.cfg', 'version.py', 'MANIFEST', 'MANIFEST.in', 'Makefile*',
               '*.cpython-3[0-9]m-*.so']               # a py37 extension must never ride along
 COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
+#: Declared in PACKAGES but not built by a bare run: a package whose entry is written and
+#: whose prerequisites are not met. Build it by naming it on the command line.
+HOLD = {'adfr'}
 # The manylinux tag each compiled package is repaired to. ADFRcc needs a newer one than the
 # rest, in two steps. Its own code stops at GLIBCXX_3.4.21 -- the C++11 string ABI, above
 # manylinux2014's 3.4.19 ceiling -- which would make it manylinux_2_24. But auditwheel vendors
@@ -82,7 +123,11 @@ COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
 PLAT = {'adfrcc': 'manylinux_2_34_x86_64'}
 DEFAULT_PLAT = 'manylinux2014_x86_64'
 # Directories left out of one package's tree, beyond SKIP_DIRS.
-SKIP_PER_PACKAGE = {'adfrcc': {'Tests'}}
+SKIP_PER_PACKAGE = {'adfrcc': {'Tests'},
+                    # Test fixtures, not data the software uses: ADFR/Data (the force
+                    # field) ships, ADFR/tests/Data (12 MB of PDB files) does not. GUI and
+                    # PmvInterface are the Qt line, which is legacy and never ported.
+                    'adfr': {'tests', 'GUI', 'PmvInterface'}}
 STRIP = shutil.which('x86_64-conda-linux-gnu-strip') or 'strip'
 
 
@@ -166,7 +211,7 @@ def build(name, out):
 if __name__ == '__main__':
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
-    for n in sys.argv[2:] or list(PACKAGES):
+    for n in sys.argv[2:] or [k for k in PACKAGES if k not in HOLD]:
         build(n, out)
     # A wheel still tagged plain linux_x86_64 is one auditwheel did not repair. pip on most
     # hosts ignores that tag, so it would sit in the release folder looking like a build and
