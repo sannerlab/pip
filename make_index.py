@@ -20,8 +20,22 @@ p.add_argument("--release", default="adcp-pip-py37")
 a = p.parse_args()
 base = f"https://github.com/sannerlab/downloads/releases/download/{a.release}/"
 
+#: Files on the release that this index does NOT offer. A release asset is the archive; the
+#: index is what pip reads, so withdrawing a bad build means taking it out of the index, not
+#: deleting the bytes -- the bytes are how you later work out what someone installed.
+#: Keep the reason with the filename, or the next person regenerating the index puts it back.
+EXCLUDE = {
+    # Built without Support/version.py, which ADFR imports in three places. agfr dies on it
+    # and, because runAGFR.py swallows the exception, exits 0 having written nothing.
+    # Superseded by 0.0.4 the same day; published 2026-12-01, withdrawn 2026-12-01.
+    "sanlab_support-0.0.3-py3-none-any.whl",
+}
+
 projects = {}
 for f in sorted(Path(a.files).iterdir()):
+    if f.name in EXCLUDE:
+        print(f"excluded: {f.name}")
+        continue
     m = re.match(r"(.+?)-\d[^-]*(-(?:py|cp)\d.*\.whl|\.tar\.gz|\.zip)$", f.name)
     if not m:
         raise SystemExit(f"not a package file: {f.name}")

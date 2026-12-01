@@ -68,14 +68,11 @@ PACKAGES = {
                 [NUMPY, 'biopython', 'mmtf-python',
                  'sanlab_prody==0.0.6', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
-    # NOT PUBLISHED YET -- held deliberately, and `HOLD` below stops a bare run shipping it.
-    #
-    # The blocker is the binaries, not their size. `agfr` finds autogrid4 through
+    # autogrid4 and reduce are DEPENDENCIES, not payload. `agfr` finds autogrid4 through
     # $ADS_ROOT/bin and `MolKit2.protonate` finds reduce the same way; when they are not
     # there, runAGFR.py's `except Exception: print(e)` swallows a bare assert whose message
-    # is the empty string, so agfr exits 0 having written nothing. A wheel that installs and
-    # then silently does nothing is worse than no wheel. Publish adfr when sanlab_autogrid4
-    # and sanlab_reduce exist, and add them to the dependencies below.
+    # is the empty string, so agfr exits 0 having written nothing. Declaring them is what
+    # makes `pip install sanlab_adfr` give a working agfr instead of that.
     #
     # Two different things get confused here, so to be explicit: reduce's 39 MB
     # reduce_wwPDB_het_dict.txt is DATA THE SOFTWARE USES and ships -- with sanlab_reduce,
@@ -88,29 +85,98 @@ PACKAGES = {
     # main stays the source of the py37 `adfr` wheels. Check out py3 before building.
     'adfr': ('ADFR', 'ADFR', 'ADFR', '0.0.25',
              [NUMPY, 'biopython', 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
-              'sanlab_autosite>=0.0.5', 'sanlab_volcore>=0.0.1', 'sanlab_support>=0.0.3',
-              'sanlab_mglutil>=0.0.5', 'sanlab_mslib>=0.0.2', 'sanlab_bhtree>=0.0.2'],
+              'sanlab_autosite>=0.0.5', 'sanlab_volcore>=0.0.1', 'sanlab_support>=0.0.4',
+              'sanlab_mglutil>=0.0.5', 'sanlab_mslib>=0.0.2', 'sanlab_bhtree>=0.0.2',
+              'sanlab_autogrid4>=4.2.7', 'sanlab_reduce>=3.23'],
              ['GPL-2.0.txt', 'LICENSE.md', 'NLopt-2.5.0-LICENSE.txt',
               'THIRD_PARTY_NOTICES.md']),
     'autosite': ('AutoSite', 'AutoSite', 'AutoSite', '0.0.5',
                  [NUMPY, 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
                   'sanlab_bhtree>=0.0.2', 'sanlab_prody>=0.0.6'],
                  ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
-    'support': ('Support', 'Support', 'Support', '0.0.3', [],
+    # 0.0.4 restores Support/version.py, which 0.0.3 shipped without. See SKIP_FILES.
+    'support': ('Support', 'Support', 'Support', '0.0.4', [],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     # New. Replaces Volume, which is retired; see volcore/packaging/BUILD.md.
     'volcore': ('volcore', 'volcore', 'volcore', '0.0.1', [NUMPY], ['LICENSE.md']),
 }
-# left out of the package trees: sources, build products, VCS and editor files, packaging
+#: Engine binaries. These packages carry no source of their own, so they have no repository:
+#: the provenance IS the metadata, and it lives here.
+#:
+#:   name -> (distribution version, the file to ship, its sha256, summary,
+#:            the THIRD_PARTY_NOTICES.md section to carry, extra files, dependencies)
+#:
+#: The sha256 is checked at build time and a mismatch fails the build. That is invariant 8 of
+#: ADMiral applied to a wheel: a rebuilt binary at the same path and version is a DIFFERENT
+#: tool, and the only honest way to say which one a wheel carries is to name its bytes.
+#:
+#: Redistribution: both are already published inside the py37 `adfr` wheel on this index
+#: (adfr-0.0.24.data/data/bin/{autogrid4,reduce}), so these wheels move no new bytes to any
+#: new place. AutoGrid 4 is GPL-2.0-or-later; reduce 3.23 is under the reduce notice, which
+#: permits redistribution provided the notice travels unchanged. Both notices ship in the
+#: wheel rather than being left behind in ADFR.
+#:
+#: Versions are PEP 440, so the build strings do not fit: autogrid4 calls itself
+#: "4.2.7.x.2020-07-06" and reduce "3.23.130521". The sha256 below is what identifies the
+#: build; the version only orders it.
+BINARIES = {
+    'autogrid4': ('4.2.7', 'autogrid4',
+                  '174188adafca3f374f916bc11d7488f770fec0a0994bf6e8b69dccd7ed1b84c3',
+                  'AutoGrid 4 -- computes the affinity maps ADFR, AGFR and AutoDock dock into',
+                  'AutoGrid 4', ['GPL-2.0.txt'], []),
+    # 32-bit i386, statically linked, from 2013. It runs on x86-64 Linux through the kernel's
+    # ia32 emulation, which is normally on but is not guaranteed -- test before trusting it on
+    # a new cluster. That, and twelve years of fixes, is the argument for the 64-bit rebuild
+    # from v4.15 the distribution plan calls for; this wheel mirrors what the suite ships
+    # today so that nothing changes, and the rebuild gets its own version AND its own
+    # protonation parity gate, because it changes answers.
+    'reduce': ('3.23', 'reduce',
+               '6d066f88bff740627d7c1d2fb0200d326978fe70a0c041a2528c8853e682b1ce',
+               'reduce 3.23 -- adds and optimises hydrogens on a receptor',
+               'reduce 3.23 and its hetero-group dictionary', [],
+               ['sanlab_reduce_data>=3.23']),
+    # Versioned apart from the binary, as the distribution plan asks, because the dictionary
+    # is maintained upstream and should be refreshable without rebuilding reduce. It still
+    # has to land NEXT TO the binary: ADFR/recFromPDB.py:1772 does not look it up, it
+    # derives the path from reducePath -- "-build -DB <reducePath>_wwPDB_het_dict.txt".
+    # Both wheels write into <prefix>/bin, so: separate versions, one directory.
+    # sanlab_reduce depends on it rather than merely suggesting it. reduce without the
+    # dictionary does not fail; it protonates hetero-groups worse. Silent degradation is the
+    # failure mode this distribution keeps running into, and a dependency is how you say
+    # "this is not optional" in packaging.
+    'reduce_data': ('3.23', 'reduce_wwPDB_het_dict.txt',
+                    '7ca274154c09958ef1cfc8316b202a731bd01be775bc70d527e0249b8eb992d4',
+                    "reduce's wwPDB hetero-group dictionary, as shipped with reduce 3.23",
+                    'reduce 3.23 and its hetero-group dictionary', [], []),
+}
+#: Where build_binary() looks for the files named in BINARIES.
+BINDIR = os.path.join(HERE, 'binaries')
+#: Engine wheels install into the 3.7 suite as well as the 3.11 line, so they do not take the
+#: >=3.10 floor the source packages do. They carry no Python, so there is nothing to floor.
+BIN_REQUIRES_PYTHON = '>=3.7'
+#: One platform tag, no ABI tag. manylinux_2_17 is the oldest glibc these were built for
+#: (autogrid4 says "for GNU/Linux 2.6.18"); every machine the lab runs on clears it.
+BIN_PLAT = 'manylinux_2_17_x86_64'
+#: ...except for a package that holds no machine code. The het dictionary is a text file;
+#: tagging it x86-64 would stop it installing where it is perfectly usable.
+BIN_PLAT_ANY = {'reduce_data'}
+
+# left out of the package trees: sources, build products, VCS and editor files, packaging.
+# NOT version.py. It was here, and it shipped a broken sanlab_support 0.0.3: Support/version.py
+# is a real module that ADFR imports in three places (recFromPDB.py:1635, utils/ADprep.py:316,
+# utils/runAGFR.py:1195), and without it agfr dies -- quietly, because runAGFR.py's broad
+# except swallows it and exits 0. The entry was aimed at the version.py that bhtreeDIST,
+# mslibDIST and UTpackagesDIST keep at their REPOSITORY root, which is outside the tree copied
+# here, so it never had anything to skip in the first place.
 SKIP_DIRS = {'.git', 'build', '__pycache__', 'packaging', 'dist', '_out'}
 SKIP_FILES = ['*.c', '*.cpp', '*.cxx', '*.h', '*.hpp', '*.i', '*.i.*', '*.swg', '*.o', '*.a', '*_wrap.*',
               '*.pyc', '*.bak', '*.orig', '*.rej', '*~', '.gitignore', '.gitattributes', 'build.log',
-              'setup.py', 'setup.cfg', 'version.py', 'MANIFEST', 'MANIFEST.in', 'Makefile*',
+              'setup.py', 'setup.cfg', 'MANIFEST', 'MANIFEST.in', 'Makefile*',
               '*.cpython-3[0-9]m-*.so']               # a py37 extension must never ride along
 COMPILED = {'bhtree', 'prody', 'mslib', 'utpackages', 'adfrcc'}
 #: Declared in PACKAGES but not built by a bare run: a package whose entry is written and
 #: whose prerequisites are not met. Build it by naming it on the command line.
-HOLD = {'adfr'}
+HOLD = set()
 # The manylinux tag each compiled package is repaired to. ADFRcc needs a newer one than the
 # rest, in two steps. Its own code stops at GLIBCXX_3.4.21 -- the C++11 string ABI, above
 # manylinux2014's 3.4.19 ceiling -- which would make it manylinux_2_24. But auditwheel vendors
@@ -208,11 +274,95 @@ def build(name, out):
         shutil.copy2(whl[0], out)
 
 
+def notice_section(title):
+    """Pull one `## <title>` section out of ADFR's THIRD_PARTY_NOTICES.md.
+
+    Carried rather than rewritten: that file is where the lab already recorded the
+    copyright, the licence and the upstream source of these binaries, and a second copy
+    written by hand is a second copy to get wrong.
+    """
+    src = os.path.join(HERE, 'ADFR', 'THIRD_PARTY_NOTICES.md')
+    out, keep = [], False
+    for line in open(src):
+        if line.startswith('## '):
+            keep = line[3:].strip() == title
+        if keep:
+            out.append(line)
+    if not out:
+        raise SystemExit('no "## %s" section in %s' % (title, src))
+    return ''.join(out)
+
+
+def build_binary(name, out):
+    version, binary, digest, summary, notice, extra, deps = BINARIES[name]
+    src = os.path.join(BINDIR, binary)
+    if not os.path.isfile(src):
+        raise SystemExit('%s: no %s in %s -- see binaries/README.md' % (name, binary, BINDIR))
+    import hashlib
+    got = hashlib.sha256(open(src, 'rb').read()).hexdigest()
+    if got != digest:
+        raise SystemExit('%s: %s is not the recorded build\n  expected %s\n  got      %s\n'
+                         'A different binary is a different tool. Update BINARIES '
+                         'deliberately, with a version, or ship the recorded one.'
+                         % (name, binary, digest, got))
+    B = os.path.join(W, 'wheelbuild', name)
+    shutil.rmtree(B, ignore_errors=True)
+    os.makedirs(os.path.join(B, 'bin_scripts'))
+    shutil.copy2(src, os.path.join(B, 'bin_scripts', binary))
+    # data_files into 'bin', not scripts=. setuptools' build_scripts reads every script to
+    # rewrite its shebang and dies on an ELF file with "invalid or missing encoding
+    # declaration". ADFR's own setup.py already does it this way for these same two
+    # binaries, which is why its wheel has them under .data/data/bin/.
+    # Either way they land in <prefix>/bin, which is where ADFR's findBinary() looks
+    # ($ADS_ROOT/bin) and where a shell finds them. No console_scripts shim: a Python
+    # wrapper around a binary adds an interpreter start to every call.
+    notices = '# Third-party notices\n\n' + notice_section(notice)
+    open(os.path.join(B, 'THIRD_PARTY_NOTICES.md'), 'w').write(notices)
+    lic = ['THIRD_PARTY_NOTICES.md']
+    for f in extra:
+        shutil.copy2(os.path.join(HERE, 'ADFR', f), B)
+        lic.append(f)
+    open(os.path.join(B, 'README.md'), 'w').write(
+        '# %s%s\n\n%s\n\nsha256 `%s`\n\nRedistributed by the Sanner lab; see '
+        'THIRD_PARTY_NOTICES.md for copyright, licence and upstream source.\n'
+        % (PREFIX, name, summary, digest))
+    open(os.path.join(B, 'pyproject.toml'), 'w').write(
+        '[build-system]\nrequires = ["setuptools>=59.8.0"]\n'
+        'build-backend = "setuptools.build_meta"\n\n'
+        '[project]\nname = "%s%s"\nversion = "%s"\n'
+        'description = "%s"\nreadme = "README.md"\nrequires-python = "%s"\n'
+        'classifiers = ["Operating System :: POSIX :: Linux"]\n'
+        'dependencies = [%s]\n\n'
+        '[tool.setuptools]\nlicense-files = [%s]\n'
+        % (PREFIX, name, version, summary, BIN_REQUIRES_PYTHON,
+           ', '.join('"%s"' % x for x in deps),
+           ', '.join('"%s"' % f for f in lic)))
+    open(os.path.join(B, 'setup.py'), 'w').write(
+        'from setuptools import setup\n'
+        'setup(data_files=[("bin", ["bin_scripts/%s"])])\n' % binary)
+    dist = os.path.join(B, 'dist')
+    run([sys.executable, '-m', 'build', '--wheel', '--no-isolation', '--outdir', dist, B])
+    whl = glob.glob(os.path.join(dist, '*.whl'))
+    assert len(whl) == 1, whl
+    # py3-none-any out of setuptools, because there is no Python in it to tag. It holds an
+    # x86-64 Linux executable, so say so: otherwise pip installs it on a Mac and the first
+    # run is the error message.
+    if name not in BIN_PLAT_ANY:
+        run([sys.executable, '-m', 'wheel', 'tags', '--remove',
+             '--platform-tag', BIN_PLAT, whl[0]])
+        whl = glob.glob(os.path.join(dist, '*%s.whl' % BIN_PLAT))
+        assert len(whl) == 1, whl
+    shutil.copy2(whl[0], out)
+
+
 if __name__ == '__main__':
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
     for n in sys.argv[2:] or [k for k in PACKAGES if k not in HOLD]:
-        build(n, out)
+        if n in BINARIES:
+            build_binary(n, out)
+        else:
+            build(n, out)
     # A wheel still tagged plain linux_x86_64 is one auditwheel did not repair. pip on most
     # hosts ignores that tag, so it would sit in the release folder looking like a build and
     # install nowhere -- and a folder uploaded wholesale would carry it to the index. One
