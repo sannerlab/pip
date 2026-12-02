@@ -31,15 +31,58 @@ EXCLUDE = {
     "sanlab_support-0.0.3-py3-none-any.whl",
 }
 
+def project_of(filename: str) -> str:
+    """The PEP 503 normalised project name a release file belongs to.
+
+    Split on "-" by the filename spec, NOT matched with a regex. The regex this
+    replaces was `(.+?)-\d[^-]*(-(?:py|cp)\d.*\.whl|...)$`, and a PEP 427
+    BUILD TAG defeated it: `sanlab_autogrid4-4.2.7-1-py3-none-...whl` has a
+    lazy first group that can stop at `sanlab_autogrid4-4.2.7`, leaving `1` to
+    play the part of the version. The index then gained a project called
+    `sanlab-autogrid4-4-2-7`, which pip never asks for, and said "2 projects,
+    3 files" without a word of complaint.
+
+    That is the dangerous shape for this script: it does not publish a broken
+    package, it publishes a package nobody can find, and the only symptom is
+    pip resolving the OLDER wheel as though the new one had never been built.
+    So this parses by the spec and raises on anything it does not recognise --
+    a loud stop beats a quiet wrong name, because the quiet one is only
+    discovered by someone wondering why their fix did not take.
+
+    A wheel is `{name}-{version}(-{build})?-{python}-{abi}-{platform}.whl`:
+    five or six "-" separated fields, with the optional build tag third and
+    required to start with a digit. An sdist is `{name}-{version}.tar.gz`,
+    where the version is everything after the LAST "-" (a name may contain
+    one; a version may not).
+    """
+    if filename.endswith(".whl"):
+        parts = filename[: -len(".whl")].split("-")
+        if len(parts) == 6:
+            if not parts[2][:1].isdigit():
+                raise SystemExit(
+                    f"{filename}: 6 fields but the third is not a build tag")
+        elif len(parts) != 5:
+            raise SystemExit(
+                f"{filename}: a wheel name has 5 fields, or 6 with a build "
+                f"tag; this has {len(parts)}")
+        dist = parts[0]
+    elif filename.endswith((".tar.gz", ".zip")):
+        stem = filename[: -len(".tar.gz")] if filename.endswith(".tar.gz") \
+            else filename[: -len(".zip")]
+        dist, sep, version = stem.rpartition("-")
+        if not sep or not version[:1].isdigit():
+            raise SystemExit(f"{filename}: cannot see a version in this sdist name")
+    else:
+        raise SystemExit(f"not a package file: {filename}")
+    return re.sub(r"[-_.]+", "-", dist).lower()   # PEP 503 normalised
+
+
 projects = {}
 for f in sorted(Path(a.files).iterdir()):
     if f.name in EXCLUDE:
         print(f"excluded: {f.name}")
         continue
-    m = re.match(r"(.+?)-\d[^-]*(-(?:py|cp)\d.*\.whl|\.tar\.gz|\.zip)$", f.name)
-    if not m:
-        raise SystemExit(f"not a package file: {f.name}")
-    name = re.sub(r"[-_.]+", "-", m.group(1)).lower()  # PEP 503 normalised name
+    name = project_of(f.name)
     projects.setdefault(name, []).append(
         (f.name, hashlib.sha256(f.read_bytes()).hexdigest()))
 
