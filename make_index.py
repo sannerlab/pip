@@ -29,6 +29,10 @@ EXCLUDE = {
     # and, because runAGFR.py swallows the exception, exits 0 having written nothing.
     # Superseded by 0.0.4 the same day; published 2026-12-01, withdrawn 2026-12-01.
     "sanlab_support-0.0.3-py3-none-any.whl",
+    # ADFR/utils/ADprep.py called OBAtom.IsHydrogen and its siblings, which Open Babel 3
+    # removed, so every receptor failed with AttributeError (agfr, and ADapt's save).
+    # Superseded by 0.0.25.post1 (ADFR py3 commit 2031523); withdrawn 2026-12-06.
+    "sanlab_adfr-0.0.25-py3-none-any.whl",
 }
 
 def project_of(filename: str) -> str:
