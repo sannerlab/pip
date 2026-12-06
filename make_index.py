@@ -33,6 +33,15 @@ EXCLUDE = {
     # removed, so every receptor failed with AttributeError (agfr, and ADapt's save).
     # Superseded by 0.0.25.post1 (ADFR py3 commit 2031523); withdrawn 2026-12-06.
     "sanlab_adfr-0.0.25-py3-none-any.whl",
+    # Shipped without adapt/static/: ADapt served its page and died on the first GET
+    # (FileNotFoundError: adapt/static/app.css). Superseded by 0.1.1.post1; withdrawn
+    # 2026-12-06.
+    "sanlab_adapt-0.1.1-py3-none-any.whl",
+    # Works, but was built from a working tree holding uncommitted changes (embed=1,
+    # api/buttons, chain focus, fit button), so it is not v0.1.1 (commit 0f95ec0, the
+    # version the JCIM paper cites) and records no commit. Superseded by 0.1.2, built
+    # from tag v0.1.2 (f532b98); withdrawn 2026-12-06.
+    "sanlab_adapt-0.1.1.post1-py3-none-any.whl",
 }
 
 def project_of(filename: str) -> str:
