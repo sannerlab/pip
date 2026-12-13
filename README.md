@@ -34,6 +34,10 @@ their download URLs in the releases of
   dependency because it is `openbabel` on conda-forge and `openbabel-wheel` on PyPI, and declaring
   either would break the other audience; conda users install plain `sanlab_molkit2`.
 
+  scipy is an extra too, from `sanlab_prody` 0.0.7 (`sanlab_molkit2` 0.0.10): about 140 MB that
+  nothing the lab ships calls. Without it prody computes normal modes with numpy, and only
+  `sparse=True` refuses. `pip install "sanlab_prody[dynamics]"` adds it.
+
   The old unprefixed names are still listed, at the same versions and the same files, so existing
   instructions keep working. They receive no further updates:
 
