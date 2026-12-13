@@ -44,7 +44,11 @@ PACKAGES = {
     # 0.0.6: setBonds' bond order is defined now (kind='stable'). It CHANGES ANSWERS against
     # 0.0.5 -- different torsion trees in ADFR -- which is why it is a version and not a
     # rebuild. See the commit in prodyDIST and ADMiral's docs/distribution.md.
-    'prody': ('prodyDIST', 'prody', 'prody/prody', '0.0.6', [NUMPY, 'biopython', 'scipy'],
+    # 0.0.7: scipy is the `dynamics` extra (declared in prodyDIST's pyproject.toml), not a
+    # dependency. It was 140 MB of every install, and no lab package imports it: prody uses
+    # it only for sparse normal modes, and computes the rest with numpy.linalg without it.
+    # Same payload as 0.0.6; molkit2 0.0.10 pins it.
+    'prody': ('prodyDIST', 'prody', 'prody/prody', '0.0.7', [NUMPY, 'biopython'],
               ['LICENSE.md', 'ProDy-1.5.1-LICENSE.rst', 'Python-License.txt', 'THIRD_PARTY_NOTICES.md']),
     'mslib': ('mslibDIST', 'mslib', 'mslib/mslib', '0.0.2', [NUMPY],
               ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
@@ -69,9 +73,12 @@ PACKAGES = {
     # unchanged, so that neither depends on the other (MolKit2 branch agfr-split). And
     # MolKit2/cluster.py: ADFR's pose clustering, which ADCP imported ADFR for. Nothing
     # else changes; adfr 0.0.26, agfr 0.0.26 and adcp 1.1.post1 require it.
-    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.9',
+    # 0.0.10 only moves the prody pin, to 0.0.7, which no longer requires scipy. The pin
+    # is exact (see 0.0.8), so without this every molkit2 install would keep pulling
+    # prody 0.0.6 and its 140 MB of scipy.
+    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.10',
                 [NUMPY, 'biopython', 'mmtf-python',
-                 'sanlab_prody==0.0.6', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
+                 'sanlab_prody==0.0.7', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     # The Python 3 line of ADFR lives on the repository's `py3` branch, NOT on main, and
     # that is permanent rather than untidy: py3 reads and writes AutoGrid maps through
