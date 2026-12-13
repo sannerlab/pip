@@ -182,14 +182,30 @@ PACKAGES = {
     # MolKit2.cluster (molkit2 0.0.9); its engine links only libm and libc. So it requires
     # what it imports -- MolKit2, mglutil, prody -- and installing peptide docking no
     # longer installs a second docking engine. See adcp11_released/README.md.
-    'adcp': ('adcp11_released', 'ADCP', 'adcp11_released/ADCP', '1.1.post1',
-             # parmed is PINNED, not floated: the lab index carries a wheel for
-             # exactly 4.3.1 and PyPI carries sdists for everything. `pip` takes the
-             # highest version across both indexes, so a bare `parmed` would pick a
-             # newer sdist and bring the c++ requirement back without anyone noticing.
-             # See THIRD_PARTY.
+    #
+    # 1.1.post2 moves openmm, parmed and pdbfixer OUT of this list and into the
+    # `minimize` extra, declared in adcp11_released/packaging/pyproject.toml. This
+    # script rewrites name, version, dependencies and requires-python and leaves
+    # [project.optional-dependencies] alone, which is the route prody 0.0.7 took for
+    # scipy. Those three are reached only by -nmin and -pdmin: 132.5 MB that every
+    # docking loaded and none called. A live install goes 341.9 -> 209.3 MB. The
+    # parmed pin travels with them into the extra; THIRD_PARTY says why it is a pin
+    # and not a floor.
+    #
+    # Two source edits had to come first, and reverting either silently restores the
+    # requirement while the metadata still says it is optional:
+    #   * ADCP/__init__.py no longer does `from . import openMMmethods`.
+    #   * utils.support_validator no longer imports pdbfixer for three lists of
+    #     residue names. It runs on EVERY docking (runADCP.py:317), so that import
+    #     was not on the minimization path at all.
+    # utils.openmm_validator is what a user without the extra meets; it also stopped
+    # using importlib.find_loader, which Python 3.12 removed.
+    #
+    # biopython stays here although ADCP imports no `Bio`: molkit2 and prody both
+    # require it, so moving it would change no resolved byte. It is not in the extra.
+    'adcp': ('adcp11_released', 'ADCP', 'adcp11_released/ADCP', '1.1.post2',
              [NUMPY, 'sanlab_molkit2>=0.0.9', 'sanlab_mglutil>=0.0.5', 'sanlab_prody>=0.0.6',
-              'openmm>=7.6', 'parmed==4.3.1', 'pdbfixer', 'biopython'],
+              'biopython'],
              ['LICENSE.md'])
 }
 #: Engine binaries. These packages carry no source of their own, so they have no repository:
