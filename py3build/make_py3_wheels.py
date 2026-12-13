@@ -64,35 +64,92 @@ PACKAGES = {
     # 0.0.8 only moves the prody pin. prody 0.0.6 changes the stored bond order, which
     # changes torsion trees downstream, so an exact pin left at 0.0.5 would quietly keep
     # every molkit2 install on the version with the undefined order.
-    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.8',
+    # 0.0.9 adds MolKit2/autodock.py: what ADFR and AGFR both need -- the flexible-residue
+    # string's parser, splitFlexRes, checkLigandFile, TreeNode -- moved out of ADFR
+    # unchanged, so that neither depends on the other (MolKit2 branch agfr-split). And
+    # MolKit2/cluster.py: ADFR's pose clustering, which ADCP imported ADFR for. Nothing
+    # else changes; adfr 0.0.26, agfr 0.0.26 and adcp 1.1.post1 require it.
+    'molkit2': ('MolKit2', 'MolKit2', 'MolKit2', '0.0.9',
                 [NUMPY, 'biopython', 'mmtf-python',
                  'sanlab_prody==0.0.6', 'sanlab_bhtree>=0.0.2', 'sanlab_mglutil>=0.0.5'],
                 ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
-    # autogrid4 and reduce are DEPENDENCIES, not payload. `agfr` finds autogrid4 through
-    # $ADS_ROOT/bin and `MolKit2.protonate` finds reduce the same way; when they are not
-    # there, runAGFR.py's `except Exception: print(e)` swallows a bare assert whose message
-    # is the empty string, so agfr exits 0 having written nothing. Declaring them is what
-    # makes `pip install sanlab_adfr` give a working agfr instead of that.
-    #
-    # Two different things get confused here, so to be explicit: reduce's 39 MB
-    # reduce_wwPDB_het_dict.txt is DATA THE SOFTWARE USES and ships -- with sanlab_reduce,
-    # which is where it belongs, and refreshed from upstream. ADFR/tests/Data is TEST data
-    # and does not ship; see SKIP_PER_PACKAGE. The py37 adfr wheel carries both, which is
-    # why it is 63 MB, and only one of the two is worth dropping.
     # The Python 3 line of ADFR lives on the repository's `py3` branch, NOT on main, and
     # that is permanent rather than untidy: py3 reads and writes AutoGrid maps through
     # volcore, which requires-python >=3.10 and so cannot be installed into the 3.7 suite.
     # main stays the source of the py37 `adfr` wheels. Check out py3 before building.
-    'adfr': ('ADFR', 'ADFR', 'ADFR', '0.0.25',
-             [NUMPY, 'biopython', 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
-              'sanlab_autosite>=0.0.5', 'sanlab_volcore>=0.0.1', 'sanlab_support>=0.0.4',
-              'sanlab_mglutil>=0.0.5', 'sanlab_mslib>=0.0.2', 'sanlab_bhtree>=0.0.2',
-              'sanlab_autogrid4>=4.2.7', 'sanlab_reduce>=3.23'],
+    # 0.0.25.post1: utils/ADprep.py asks GetAtomicNum() instead of OBAtom.IsHydrogen and
+    # its siblings, which Open Babel 3 removed; 0.0.25 failed on every receptor (py3 commit
+    # 2031523). Same files otherwise, so .post1 rather than a new version.
+    #
+    # 0.0.26: AGFR LEFT, and ADFR is the docking engine and nothing else. AGFR is its own
+    # package (`agfr` below, built from this repository's AGFR/ folder) and the two do not
+    # depend on each other; what both need is in MolKit2.autodock (molkit2 0.0.9). The
+    # dependencies below are what ADFR's shipped modules import, read out of the source
+    # with lazy imports counted, rather than assumed. What left, and why:
+    #
+    #   sanlab_autosite   imported by runAGFR.py, which IS AGFR, and by nothing else
+    #                     headless. The "cycle" between ADFR and AutoSite was never between
+    #                     the docking engine and AutoSite.
+    #   sanlab_mslib      imported by utils/fixMaps.py, which nothing imports (OMIT_FILES),
+    #                     and by two GUI files no wheel carries. MSMS is closed source;
+    #                     it no longer rides to every compute host inside a docking engine.
+    #   sanlab_reduce     run by recFromPDB.protonate(), which is AGFR's. This is the big
+    #                     one: reduce's dictionary is 39 MB.
+    #   sanlab_autogrid4  run by MakeGrids.CalculateAD4Grids, which is AGFR's. A docking
+    #                     computes no map.
+    #   sanlab_volcore, sanlab_support, biopython
+    #                     imported only by files that went to AGFR (addGradients, runAGFR,
+    #                     ADprep, recFromPDB, mmcif).
+    #   sanlab_bhtree     imported only by utils/fixMaps.py. molkit2 still brings it.
+    #
+    # Through 0.0.25 the paragraph that is now agfr's, about autogrid4 and reduce being
+    # dependencies rather than payload, was this entry's.
+    'adfr': ('ADFR', 'ADFR', 'ADFR', '0.0.26',
+             [NUMPY, 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.9',
+              'sanlab_mglutil>=0.0.5'],
              ['GPL-2.0.txt', 'LICENSE.md', 'NLopt-2.5.0-LICENSE.txt',
               'THIRD_PARTY_NOTICES.md']),
-    'autosite': ('AutoSite', 'AutoSite', 'AutoSite', '0.0.5',
-                 [NUMPY, 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.8',
-                  'sanlab_bhtree>=0.0.2', 'sanlab_prody>=0.0.6'],
+    # New at 0.0.26, and numbered from there so the pairing with adfr is readable: the
+    # target builder, which was inside ADFR -- runAGFR, the grid computation (MakeGrids,
+    # MakeGpf), the receptor and ligand preparation (recFromPDB, ADprep, mmcif, ...) -- as
+    # a package of its own (import AGFR) that does NOT depend on ADFR.
+    # It lives in the ADFR REPOSITORY, in AGFR/, moved there with git mv so its history
+    # follows it; the adfr entry skips that folder (SKIP_PER_PACKAGE). See
+    # ADFR/AGFR/packaging/BUILD.md for what moved and why it is a package.
+    #
+    # autogrid4 and reduce are DEPENDENCIES, not payload. `agfr` finds autogrid4 through
+    # $ADS_ROOT/bin and recFromPDB.protonate finds reduce the same way; when they are not
+    # there, runAGFR.py's `except Exception: print(e)` swallows a bare assert whose message
+    # is the empty string, so agfr exits 0 having written nothing. Declaring them is what
+    # makes `pip install sanlab_agfr` give a working agfr instead of that.
+    #
+    # Two different things get confused here, so to be explicit: reduce's 39 MB
+    # reduce_wwPDB_het_dict.txt is DATA THE SOFTWARE USES and ships -- with sanlab_reduce,
+    # which is where it belongs, and refreshed from upstream. AGFR/tests/Data is TEST data
+    # and does not ship; see SKIP_PER_PACKAGE. The py37 adfr wheel carries both, which is
+    # why it is 63 MB, and only one of the two is worth dropping.
+    'agfr': ('ADFR/AGFR', 'AGFR', 'ADFR/AGFR', '0.0.26',
+             [NUMPY, 'biopython', 'sanlab_adfrcc>=0.0.2', 'sanlab_molkit2>=0.0.9',
+              'sanlab_prody>=0.0.6', 'sanlab_mglutil>=0.0.5', 'sanlab_support>=0.0.4',
+              'sanlab_volcore>=0.0.1', 'sanlab_autosite>=0.0.6',
+              'sanlab_autogrid4>=4.2.7', 'sanlab_reduce>=3.23'],
+             ['GPL-2.0.txt', 'LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
+    # 0.0.6 computes its grids through AGFR. CompositePoints is a CalculateAD4Grids, the
+    # class AGFR computes its maps with, and that class moved from ADFR to AGFR at
+    # 0.0.26, so compositePoints.py imports AGFR.MakeGrids and AGFR.MakeGpf (AutoSite
+    # branch agfr-split) and this package requires sanlab_agfr -- which brings AutoGrid 4
+    # and not ADFR -- instead of sanlab_adfr.
+    #
+    # 0.0.5 declared NEITHER: `pip install sanlab_autosite` alone gave an `autosite` that
+    # died on `import ADFR`. It could not have declared it while adfr required autosite.
+    #
+    # agfr requires autosite in turn, for its pocket search. Two distributions requiring
+    # each other is something pip resolves; what would not load is a MODULE cycle, and
+    # there is none -- AGFR/__init__.py imports nothing and MakeGrids does not import
+    # runAGFR. check_closures walks the graph with a seen-set, so it is unaffected.
+    'autosite': ('AutoSite', 'AutoSite', 'AutoSite', '0.0.6',
+                 [NUMPY, 'sanlab_agfr>=0.0.26', 'sanlab_adfrcc>=0.0.2',
+                  'sanlab_molkit2>=0.0.8', 'sanlab_bhtree>=0.0.2', 'sanlab_prody>=0.0.6'],
                  ['LICENSE.md', 'THIRD_PARTY_NOTICES.md']),
     # 0.0.4 restores Support/version.py, which 0.0.3 shipped without. See SKIP_FILES.
     'support': ('Support', 'Support', 'Support', '0.0.4', [],
@@ -113,9 +170,19 @@ PACKAGES = {
     # not. sanlab_adcp_data stays on the index for the 2026 line.
     #
     # A bridge until ADCP 2.0, which supersedes it.
-    'adcp': ('adcp11_released', 'ADCP', 'adcp11_released/ADCP', '1.1',
-             [NUMPY, 'sanlab_adfr>=0.0.25', 'openmm>=7.6', 'parmed', 'pdbfixer',
-              'biopython'],
+    #
+    # 1.1.post1 drops sanlab_adfr. ADCP imported ADFR for pose clustering alone, now
+    # MolKit2.cluster (molkit2 0.0.9); its engine links only libm and libc. So it requires
+    # what it imports -- MolKit2, mglutil, prody -- and installing peptide docking no
+    # longer installs a second docking engine. See adcp11_released/README.md.
+    'adcp': ('adcp11_released', 'ADCP', 'adcp11_released/ADCP', '1.1.post1',
+             # parmed is PINNED, not floated: the lab index carries a wheel for
+             # exactly 4.3.1 and PyPI carries sdists for everything. `pip` takes the
+             # highest version across both indexes, so a bare `parmed` would pick a
+             # newer sdist and bring the c++ requirement back without anyone noticing.
+             # See THIRD_PARTY.
+             [NUMPY, 'sanlab_molkit2>=0.0.9', 'sanlab_mglutil>=0.0.5', 'sanlab_prody>=0.0.6',
+              'openmm>=7.6', 'parmed==4.3.1', 'pdbfixer', 'biopython'],
              ['LICENSE.md'])
 }
 #: Engine binaries. These packages carry no source of their own, so they have no repository:
@@ -137,8 +204,86 @@ PACKAGES = {
 #: Versions are PEP 440, so the build strings do not fit: autogrid4 calls itself
 #: "4.2.7.x.2020-07-06" and reduce "3.23.130521". The sha256 below is what identifies the
 #: build; the version only orders it.
+#: Third-party projects the lab builds a WHEEL for, from the upstream sdist, because
+#: upstream publishes none. Unmodified source -- the only change is that it is a wheel.
+#:
+#: That is why these keep their own distribution name and do NOT take the `sanlab_` prefix.
+#: The prefix exists so a lab-MODIFIED package cannot masquerade as the real one (see
+#: `prody`, `mslib`); here, renaming would mean patching upstream's `setup.py` name, which
+#: is the only thing that would make this a modified package. Sanner, 2026-12-01: "I am
+#: okay with parmed as parmed."
+#:
+#: Whoever depends on one of these must PIN the exact version. `--extra-index-url` adds to
+#: PyPI rather than replacing it, so pip takes the highest version across both indexes: an
+#: upstream 4.4.0 sdist would beat our 4.3.1 wheel and silently restore the compiler
+#: requirement these exist to remove.
+#:
+#:   name -> (version, why it is here)
+THIRD_PARTY = {
+    # ADCP needs ParmEd. ParmEd publishes ONLY an sdist -- 0 of 18 releases carry a
+    # bdist_wheel -- and has one C++ extension, parmed/amber/_rdparm. So `pip install
+    # sanlab_adcp` on a clean machine dies with
+    #     error: [Errno 2] No such file or directory: 'c++'
+    # and peptide docking needs build-essential for a dependency's sake alone. Nothing
+    # of the lab's own compiles at install time: sanlab_adcp is py3-none-any with zero
+    # extensions and its engine arrives prebuilt in sanlab_adfrcc.
+    #
+    # Repaired to manylinux_2_24 (glibc 2.24, Debian 9) -- what auditwheel reports this
+    # source needs, and older than ADFRcc's manylinux_2_34.
+    'parmed': ('4.3.1',
+               'ADCP depends on it and upstream ships no wheel for any Python version'),
+}
+
+#: Packages built by SUBTRACTION from an upstream binary rather than from source.
+#: Modified, so they take the `sanlab_` prefix -- the opposite call from THIRD_PARTY,
+#: where the package is unmodified and renaming it would BE the modification.
+#:
+#:   name -> (version, the script that builds it, why)
+DERIVED = {
+    'openbabel': ('3.1.1.23', 'make_openbabel.py',
+                  'openbabel-wheel vendors a Cairo built with X11, so it needs '
+                  'libXrender.so.1; 122 of the 123 plugins that link Cairo never call '
+                  'it, and a cloud image has no libXrender, so the whole suite died'),
+}
+
+#: Shared libraries that travel INSIDE a binary wheel, keyed by its BINARIES name.
+#:
+#:   name -> [(soname, sha256, notice, [extra licence files]), ...]
+#:
+#: Why this exists at all: `autogrid4` is built with OpenMP and a stock Ubuntu cloud
+#: image does not ship libgomp.so.1, so the first run was
+#: `error while loading shared libraries` and the only fix on offer was sudo. The
+#: executable already carries `RPATH = $ORIGIN/../lib`, so from the installed
+#: `<prefix>/bin/autogrid4` that is `<prefix>/lib` -- exactly where a wheel's
+#: `.data/data/lib/` lands, in a venv and under `pip install --user` alike. Nothing
+#: about the executable changes; the library only has to be PUT there, which is why
+#: its sha256 is still the one the README quotes.
+#:
+#: The provenance rule is the same one the executables get: a recorded digest, checked
+#: before anything is written, because a different library is a different tool. The
+#: three checks in build_binary() are the other half -- a wheel that fails any of them
+#: is not written. They were worked out by the installer_test session; see
+#: tools/wheels/vendor_libgomp.py on dist/installer for the one-off repair script this
+#: replaces.
+VENDORED_LIBS = {
+    'autogrid4': [('libgomp.so.1',
+                   '34324e0835be6e103844d7c416bec42834cf803d3ba8d9519df15ced19914dfe',
+                   'notices/libgomp.md',
+                   ['GPL-3.0.txt', 'GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt'])],
+}
+
 BINARIES = {
-    'autogrid4': ('4.2.7', 'autogrid4',
+    # `.post1`, not `4.2.7`: the executable is byte-identical to 4.2.7's and still hashes
+    # to the digest below -- what changed is that libgomp now travels with it (see
+    # VENDORED_LIBS). A post-release says exactly that: same software, repackaged. It is
+    # also the version ADStudio's autogrid4.toml now requires, because plain `>=4.2.7`
+    # would resolve the un-vendored wheel and bring the sudo back.
+    #
+    # NOT a PEP 427 build tag (`4.2.7-1`), which says the right thing and breaks the
+    # index: make_index.py parsed `sanlab_autogrid4-4.2.7-1-py3-...` as the project
+    # `sanlab-autogrid4-4-2-7`, which pip never asks for. That generator is fixed now,
+    # but .post1 is what is published.
+    'autogrid4': ('4.2.7.post1', 'autogrid4',
                   '174188adafca3f374f916bc11d7488f770fec0a0994bf6e8b69dccd7ed1b84c3',
                   'AutoGrid 4 -- computes the affinity maps ADFR, AGFR and AutoDock dock into',
                   'AutoGrid 4', ['GPL-2.0.txt'], []),
@@ -148,6 +293,17 @@ BINARIES = {
     # from v4.15 the distribution plan calls for; this wheel mirrors what the suite ships
     # today so that nothing changes, and the rebuild gets its own version AND its own
     # protonation parity gate, because it changes answers.
+    # The x86-64 build that ships inside MGLTools2-1.1, mirrored byte for byte rather
+    # than rebuilt, so this wheel carries the same program the lab already distributes.
+    # 4.2.6 is what the executable reports and what ADStudio's autodock4.toml requires.
+    #
+    # No vendored libgomp, unlike autogrid4: this build has OpenMP OFF (_OPENMP: no) and
+    # links only libstdc++, libm, libgcc_s and libc. That is also why it needs no
+    # `sudo apt-get install libgomp1` on a cloud image.
+    'autodock4': ('4.2.6', 'autodock4',
+                  '6dad50cb0ae291a824dc23d98b242f6243e6e101cc2a8350940897ec08890818',
+                  'AutoDock 4.2.6 -- Lamarckian genetic algorithm docking into precomputed maps',
+                  'notices/autodock4.md', ['GPL-2.0.txt'], []),
     'reduce': ('3.23', 'reduce',
                '6d066f88bff740627d7c1d2fb0200d326978fe70a0c041a2528c8853e682b1ce',
                'reduce 3.23 -- adds and optimises hydrogens on a receptor',
@@ -244,10 +400,78 @@ DEFAULT_PLAT = 'manylinux2014_x86_64'
 # Directories left out of one package's tree, beyond SKIP_DIRS.
 SKIP_PER_PACKAGE = {'adfrcc': {'Tests'},
                     # Test fixtures, not data the software uses: ADFR/Data (the force
-                    # field) ships, ADFR/tests/Data (12 MB of PDB files) does not. GUI and
+                    # field) ships, the tests' Data (12 MB of PDB files) does not. GUI and
                     # PmvInterface are the Qt line, which is legacy and never ported.
-                    'adfr': {'tests', 'GUI', 'PmvInterface'}}
+                    # AGFR is the `agfr` package's source, kept in this repository since
+                    # 0.0.26; it is built from there and must not ride along here.
+                    'adfr': {'tests', 'GUI', 'PmvInterface', 'AGFR'},
+                    # AGFR/tests/Data is the 12 MB of PDB files above, moved with AGFR.
+                    'agfr': {'tests'}}
+#: Single files left out of one package's tree, as paths relative to its root. The file
+#: stays in the repository; the wheel does not carry it.
+#:
+#: utils/fixMaps.py is the one headless module in ADFR, AutoSite and ADCP that imports
+#: `mslib`, and nothing imports IT: no reference anywhere but its own text. Shipping it
+#: made MSMS -- closed source -- a declared dependency of a docking engine for the sake of
+#: a file no code path reaches. A path named here that is not in the tree FAILS the build:
+#: if the file is renamed, this must not quietly start shipping it again.
+OMIT_FILES = {'adfr': ['utils/fixMaps.py']}
 STRIP = shutil.which('x86_64-conda-linux-gnu-strip') or 'strip'
+
+
+#: Packages a DOCKING install must never pull in, and the ones that are a docking install.
+#:
+#: `pip install sanlab_adfr` and `pip install sanlab_adcp` are what goes to a compute host,
+#: and until adfr 0.0.26 they carried the target builder with them -- AGFR, AutoSite,
+#: AutoGrid 4, reduce and its 39 MB dictionary, and MSMS, which is closed source. That is
+#: the property that rots silently: one dependency added to adfr for a convenience, and
+#: every compute host carries it again, with every test still green. So it is checked over
+#: the graph these tables declare, on every run, and a build that would bring any of them
+#: back FAILS before a wheel is written.
+DOCKING = {'adfr', 'adcp'}
+PREPARATION_ONLY = {'agfr', 'autosite', 'mslib', 'msms', 'autogrid4', 'reduce', 'reduce_data'}
+#: And the other way: preparing a target needs no docking engine. agfr and autosite must
+#: not pull in adfr or adcp -- a machine that only builds targets carries no engine, and
+#: AGFR depending on ADFR is what kept the two in one package for years.
+PREPARATION = {'agfr', 'autosite'}
+
+
+def lab_requires(name):
+    """The lab packages `name` declares as dependencies, by their keys in these tables."""
+    if name in PACKAGES:
+        deps = PACKAGES[name][4]
+    elif name in BINARIES:
+        deps = BINARIES[name][6]
+    else:
+        return set()
+    bare = (re.split(r'[<>=!~\[; ]', d, 1)[0].strip() for d in deps)
+    return {b[len(PREFIX):] for b in bare if b.startswith(PREFIX)}
+
+
+def check_closures():
+    def check(tops, forbidden, why):
+        for top in sorted(tops):
+            # top is seen from the start: agfr and autosite require each other, and
+            # reaching top again must not overwrite via[top], or path() never ends.
+            seen, todo, via = {top}, [top], {top: None}
+            while todo:
+                n = todo.pop()
+                for d in lab_requires(n) - seen:
+                    seen.add(d)
+                    via[d] = n
+                    todo.append(d)
+            bad = sorted((seen - {top}) & forbidden)
+            if bad:
+                def path(n):
+                    return n if via[n] is None else path(via[n]) + ' -> ' + n
+                raise SystemExit('`pip install %s%s` would install %s, %s: %s'
+                                 % (PREFIX, top, ', '.join(PREFIX + b for b in bad), why,
+                                    '; '.join(path(b) for b in bad)))
+    check(DOCKING, PREPARATION_ONLY, 'which a docking never runs')
+    # adcp required adfr until 1.1.post1, for 70 lines of pose clustering: a peptide host
+    # got a second engine, and through adfr 0.0.25 the whole target builder with it.
+    check(DOCKING, DOCKING, 'and one docking engine needs no other')
+    check(PREPARATION, DOCKING, 'and preparing a target runs no docking engine')
 
 
 def run(cmd, cwd=None, env=None):
@@ -255,12 +479,19 @@ def run(cmd, cwd=None, env=None):
     subprocess.run(cmd, cwd=cwd, check=True, env=env)
 
 
-def copy_tree(src, dst, skip=()):
+def copy_tree(src, dst, skip=(), omit=()):
+    omit = {os.path.normpath(o) for o in omit}
+    gone = sorted(o for o in omit if not os.path.isfile(os.path.join(src, o)))
+    if gone:
+        raise SystemExit('%s: OMIT_FILES names %s, which is not there; renamed? '
+                         'It would ship under its new name.' % (src, ', '.join(gone)))
     for d, dirs, files in os.walk(src, followlinks=True):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x not in skip]
         rel = os.path.relpath(d, src)
         for f in files:
             if any(fnmatch.fnmatch(f, p) for p in SKIP_FILES):
+                continue
+            if os.path.normpath(os.path.join(rel, f)) in omit:
                 continue
             if f.endswith('.so') and not f.endswith(SOABI):
                 continue                               # only this interpreter's extensions
@@ -294,7 +525,7 @@ def build(name, out):
     os.remove(os.path.join(B, 'BUILD.md'))
     dst = os.path.join(B, 'src', pkg)
     copy_tree(os.path.join(W, tree) if name in COMPILED else os.path.join(HERE, tree), dst,
-              SKIP_PER_PACKAGE.get(name, ()))
+              SKIP_PER_PACKAGE.get(name, ()), OMIT_FILES.get(name, ()))
     for f in lic:
         src_lic = os.path.join(repo, f)
         if not os.path.isfile(src_lic):
@@ -392,6 +623,113 @@ def build_dataset(name, out):
     shutil.copy2(whl[0], out)
 
 
+# --------------------------------------------------- vendored shared libraries
+def _readelf(args, path):
+    res = subprocess.run(['readelf'] + args + [path], capture_output=True, text=True)
+    if res.returncode != 0:
+        raise SystemExit('readelf %s failed on %s:\n%s' % (' '.join(args), path, res.stderr))
+    return res.stdout
+
+
+def _rpath_of(binary):
+    out, found = _readelf(['-d'], binary), []
+    for line in out.splitlines():
+        m = re.search(r'\((?:RPATH|RUNPATH)\).*\[([^\]]*)\]', line)
+        if m:
+            found.extend(m.group(1).split(':'))
+    return found
+
+
+def _needed_versions(binary, soname):
+    """The symbol-version tags `binary` requires FROM `soname` (.gnu.version_r)."""
+    want, current = set(), None
+    for line in _readelf(['-V'], binary).splitlines():
+        m = re.search(r'File:\s*(\S+)', line)
+        if m:
+            current = m.group(1)
+            continue
+        m = re.search(r'Name:\s*(\S+)', line)
+        if m and current == soname:
+            want.add(m.group(1))
+    return want
+
+
+def _defined_versions(lib):
+    """The symbol-version tags `lib` DEFINES (.gnu.version_d)."""
+    have, in_defs = set(), False
+    for line in _readelf(['-V'], lib).splitlines():
+        # readelf capitalises these headers. Matching case-sensitively on the
+        # lower-case spelling is how this silently found nothing and reported a
+        # perfectly good libgomp as missing every symbol it defines.
+        low = line.lower()
+        if 'version definition section' in low:
+            in_defs = True
+            continue
+        if 'version needs section' in low or 'version symbols section' in low:
+            in_defs = False
+            continue
+        if in_defs:
+            for m in re.finditer(r'Name:\s*(\S+)', line):
+                have.add(m.group(1))
+    return have
+
+
+def _max_glibc(lib):
+    out = subprocess.run(['objdump', '-T', lib], capture_output=True, text=True).stdout
+    best = (0, 0)
+    for m in re.finditer(r'GLIBC_(\d+)\.(\d+)', out):
+        best = max(best, (int(m.group(1)), int(m.group(2))))
+    return best
+
+
+def _tag_floor(plat):
+    """The glibc a `manylinux_X_Y` tag promises to run on."""
+    m = re.search(r'manylinux_(\d+)_(\d+)_', plat)
+    if m:
+        return (int(m.group(1)), int(m.group(2)))
+    return {'manylinux2014': (2, 17), 'manylinux2010': (2, 12),
+            'manylinux1': (2, 5)}.get(plat.split('_x86')[0])
+
+
+def check_vendored(binary_path, lib_path, soname, plat):
+    """Three things, before a byte is written. A wheel that fails any is not built.
+
+    1. The executable's RPATH really does reach the directory being filled. Without
+       this the library ships and is never found, which looks exactly like not
+       shipping it -- except it is 1.6 MB heavier and harder to diagnose.
+    2. Every symbol version the executable needs from this soname is DEFINED by the
+       library about to be shipped. An older libgomp satisfies the link and then
+       fails at run time on a missing version, which is worse than failing now.
+    3. The library's own highest GLIBC requirement is within what the wheel's
+       platform tag promises. This is the check that decides WHICH libgomp: Ubuntu
+       22.04's needs GLIBC_2.34 and would silently turn a manylinux_2_17 wheel into a
+       lie; conda-forge's needs 2.17 and keeps the tag true.
+    """
+    rpaths = _rpath_of(binary_path)
+    if not any(r.rstrip('/').endswith('../lib') or r.rstrip('/').endswith('/lib')
+               for r in rpaths):
+        raise SystemExit(
+            '%s: RPATH is %r, which does not reach the lib/ directory this would fill.\n'
+            'Shipping %s there would add weight and change nothing.'
+            % (os.path.basename(binary_path), rpaths, soname))
+    want = _needed_versions(binary_path, soname)
+    have = _defined_versions(lib_path)
+    missing = sorted(want - have)
+    if missing:
+        raise SystemExit(
+            '%s needs %s from %s and this copy does not define them.\n'
+            'It would link and then die at run time on a missing symbol version.'
+            % (os.path.basename(binary_path), ', '.join(missing), soname))
+    floor = _tag_floor(plat)
+    needs = _max_glibc(lib_path)
+    if floor and needs > floor:
+        raise SystemExit(
+            '%s requires GLIBC_%d.%d but the wheel is tagged %s, which promises '
+            'GLIBC_%d.%d.\nShipping it would make the tag a lie: pip would install '
+            'this on a machine it cannot run on.'
+            % (soname, needs[0], needs[1], plat, floor[0], floor[1]))
+
+
 def build_binary(name, out):
     version, binary, digest, summary, notice, extra, deps = BINARIES[name]
     src = os.path.join(BINDIR, binary)
@@ -399,6 +737,7 @@ def build_binary(name, out):
         raise SystemExit('%s: no %s in %s -- see binaries/README.md' % (name, binary, BINDIR))
     import hashlib
     got = hashlib.sha256(open(src, 'rb').read()).hexdigest()
+
     if got != digest:
         raise SystemExit('%s: %s is not the recorded build\n  expected %s\n  got      %s\n'
                          'A different binary is a different tool. Update BINARIES '
@@ -408,6 +747,30 @@ def build_binary(name, out):
     shutil.rmtree(B, ignore_errors=True)
     os.makedirs(os.path.join(B, 'bin_scripts'))
     shutil.copy2(src, os.path.join(B, 'bin_scripts', binary))
+
+    # Shared libraries that travel with the executable. Verified by digest like the
+    # executable itself, then by the three ELF checks, then copied -- in that order,
+    # so nothing is written on the strength of a filename.
+    libs, lib_notices, lib_licences = [], [], []
+    plat = 'any' if name in BIN_PLAT_ANY else BIN_PLAT
+    for soname, lib_digest, lib_notice, lib_extra in VENDORED_LIBS.get(name, []):
+        lib_src = os.path.join(BINDIR, soname)
+        if not os.path.isfile(lib_src):
+            raise SystemExit('%s: no %s in %s -- see binaries/README.md'
+                             % (name, soname, BINDIR))
+        lib_got = hashlib.sha256(open(lib_src, 'rb').read()).hexdigest()
+        if lib_got != lib_digest:
+            raise SystemExit(
+                '%s: %s is not the recorded library\n  expected %s\n  got      %s\n'
+                'A different library is a different tool, and this one decides whether '
+                'the wheel runs at all. Update VENDORED_LIBS deliberately.'
+                % (name, soname, lib_digest, lib_got))
+        check_vendored(os.path.join(B, 'bin_scripts', binary), lib_src, soname, plat)
+        os.makedirs(os.path.join(B, 'lib_shared'), exist_ok=True)
+        shutil.copy2(lib_src, os.path.join(B, 'lib_shared', soname))
+        libs.append(soname)
+        lib_notices.append(notice_section(lib_notice))
+        lib_licences.extend(lib_extra)
     # data_files into 'bin', not scripts=. setuptools' build_scripts reads every script to
     # rewrite its shebang and dies on an ELF file with "invalid or missing encoding
     # declaration". ADFR's own setup.py already does it this way for these same two
@@ -416,9 +779,11 @@ def build_binary(name, out):
     # ($ADS_ROOT/bin) and where a shell finds them. No console_scripts shim: a Python
     # wrapper around a binary adds an interpreter start to every call.
     notices = '# Third-party notices\n\n' + notice_section(notice)
+    for extra_notice in lib_notices:
+        notices += '\n' + extra_notice
     open(os.path.join(B, 'THIRD_PARTY_NOTICES.md'), 'w').write(notices)
     lic = ['THIRD_PARTY_NOTICES.md']
-    for f in extra:
+    for f in list(extra) + lib_licences:
         src_lic = os.path.join(HERE, 'notices', f)
         if not os.path.isfile(src_lic):
             src_lic = os.path.join(HERE, 'ADFR', f)
@@ -435,13 +800,26 @@ def build_binary(name, out):
         'description = "%s"\nreadme = "README.md"\nrequires-python = "%s"\n'
         'classifiers = ["Operating System :: POSIX :: Linux"]\n'
         'dependencies = [%s]\n\n'
-        '[tool.setuptools]\nlicense-files = [%s]\n'
+        # `packages = []` says what is true -- this wheel carries no Python at all,
+        # only data_files -- and stops setuptools guessing. Its flat-layout
+        # auto-discovery refuses outright once there are two top-level directories
+        # ("Multiple top-level packages discovered: ['lib_shared', 'bin_scripts']"),
+        # which is what adding a vendored library does. It had been getting away with
+        # one directory by accident.
+        '[tool.setuptools]\npackages = []\nlicense-files = [%s]\n'
         % (PREFIX, name, version, summary, BIN_REQUIRES_PYTHON,
            ', '.join('"%s"' % x for x in deps),
            ', '.join('"%s"' % f for f in lic)))
+    # data_files into "lib" as well as "bin", so the library lands at <prefix>/lib --
+    # which is where the executable's own RPATH of $ORIGIN/../lib already looks from
+    # <prefix>/bin. Checked above rather than assumed.
+    data_files = '("bin", ["bin_scripts/%s"])' % binary
+    if libs:
+        data_files += ', ("lib", [%s])' % ', '.join(
+            '"lib_shared/%s"' % l for l in libs)
     open(os.path.join(B, 'setup.py'), 'w').write(
         'from setuptools import setup\n'
-        'setup(data_files=[("bin", ["bin_scripts/%s"])])\n' % binary)
+        'setup(data_files=[%s])\n' % data_files)
     dist = os.path.join(B, 'dist')
     run([sys.executable, '-m', 'build', '--wheel', '--no-isolation', '--outdir', dist, B])
     whl = glob.glob(os.path.join(dist, '*.whl'))
@@ -457,14 +835,54 @@ def build_binary(name, out):
     shutil.copy2(whl[0], out)
 
 
+#: What auditwheel repairs a THIRD_PARTY build to. Not DEFAULT_PLAT: ParmEd's own C++
+#: carries GLIBCXX_3.4.21, above manylinux2014's 3.4.19 ceiling, so a repair to
+#: manylinux2014 fails outright with "too-recent versioned symbols". 2_24 is what
+#: auditwheel reports this source actually needs, and it is still older than ADFRcc's.
+THIRD_PARTY_PLAT = 'manylinux_2_24_x86_64'
+
+
+def build_third_party(name, out):
+    """A wheel of an UNMODIFIED upstream sdist, for a project that ships none.
+
+    Built for the interpreter running this script, like every other compiled package
+    here, so the full set is one run per Python version.
+
+    Nothing is patched and nothing is renamed -- see THIRD_PARTY for why the name keeps
+    its own spelling. `--no-binary :all:` is what forces a build from source even on a
+    machine where pip would happily take a cached wheel, so what lands here is always
+    built against this interpreter rather than copied from somewhere.
+    """
+    version, _why = THIRD_PARTY[name]
+    B = os.path.join(W, 'thirdparty', name)
+    shutil.rmtree(B, ignore_errors=True)
+    os.makedirs(B)
+    run([sys.executable, '-m', 'pip', 'wheel', '%s==%s' % (name, version),
+         '--no-deps', '--no-binary', ':all:', '-w', B])
+    whl = glob.glob(os.path.join(B, '*.whl'))
+    assert len(whl) == 1, whl
+    if whl[0].endswith('-none-any.whl'):
+        # Pure Python after all: nothing to repair, and nothing that needed building.
+        # Worth saying rather than silently shipping, because the entry's whole
+        # justification is that the project has a compiled extension.
+        raise SystemExit('%s built as py3-none-any; it needs no wheel from us. '
+                         'Remove it from THIRD_PARTY.' % name)
+    run([sys.executable, '-m', 'auditwheel', 'repair', '--only-plat',
+         '--plat', THIRD_PARTY_PLAT, '-w', out, whl[0]])
+
 if __name__ == '__main__':
+    check_closures()
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
+    # A bare run builds PACKAGES only. BINARIES, DATASETS and THIRD_PARTY are
+    # named explicitly: they change on their own schedule, not on the lab's.
     for n in sys.argv[2:] or [k for k in PACKAGES if k not in HOLD]:
         if n in DATASETS:
             build_dataset(n, out)
         elif n in BINARIES:
             build_binary(n, out)
+        elif n in THIRD_PARTY:
+            build_third_party(n, out)
         else:
             build(n, out)
     # A wheel still tagged plain linux_x86_64 is one auditwheel did not repair. pip on most
